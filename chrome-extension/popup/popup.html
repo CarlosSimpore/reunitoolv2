@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Reunitool Capture</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body {
+      width: 340px;
+      min-height: 440px;
+      background: #FFFFFF;
+      color: #0F172A;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      padding: 12px 16px;
+      background: #FAFAFA;
+      border-bottom: 1px solid #E2E8F0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .logo-badge {
+      width: 24px;
+      height: 24px;
+      background: linear-gradient(135deg, #4F46E5, #7C3AED);
+      color: white;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+    }
+    .content {
+      padding: 16px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .meeting-card {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .badge-detected {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #059669;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10B981;
+    }
+    .dot-rec {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #EF4444;
+      animation: pulse 1s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+    .meeting-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0F172A;
+      line-height: 1.35;
+      margin-bottom: 4px;
+    }
+    .meeting-url {
+      font-size: 10px;
+      color: #64748B;
+      word-break: break-all;
+    }
+    /* Mode selector tl;dv style */
+    .mode-group {
+      margin-bottom: 12px;
+    }
+    .mode-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .mode-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .mode-card {
+      border: 1.5px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: all 0.15s ease;
+      background: #FFFFFF;
+    }
+    .mode-card:hover {
+      border-color: #CBD5E1;
+      background: #F8FAFC;
+    }
+    .mode-card.active {
+      border-color: #6366F1;
+      background: #EEF2FF;
+    }
+    .mode-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #0F172A;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mode-desc {
+      font-size: 10px;
+      color: #64748B;
+      line-height: 1.25;
+    }
+    .consent-box {
+      background: #F1F5F9;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 11px;
+      color: #475569;
+      line-height: 1.4;
+      margin-bottom: 14px;
+    }
+    .consent-box.video {
+      background: #FFFBEB;
+      border-color: #FDE68A;
+      color: #92400E;
+    }
+    .btn-record {
+      width: 100%;
+      padding: 11px;
+      background: #4F46E5;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s;
+      box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2);
+    }
+    .btn-record:hover {
+      background: #4338CA;
+    }
+    .btn-stop {
+      width: 100%;
+      padding: 11px;
+      background: #DC2626;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-stop:hover {
+      background: #B91C1C;
+    }
+    .btn-link {
+      background: none;
+      border: none;
+      color: #64748B;
+      font-size: 11px;
+      cursor: pointer;
+      text-align: center;
+      margin-top: 8px;
+      width: 100%;
+    }
+    .btn-link:hover {
+      color: #0F172A;
+    }
+    .timer {
+      font-size: 34px;
+      font-weight: 700;
+      font-family: monospace;
+      text-align: center;
+      margin: 14px 0 6px;
+      color: #0F172A;
+    }
+    .mode-pill {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: #EEF2FF;
+      color: #4F46E5;
+      margin-bottom: 12px;
+    }
+    .waveform {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 28px;
+      margin-bottom: 20px;
+    }
+    .wave-bar {
+      width: 3px;
+      height: 20px;
+      background: #4F46E5;
+      border-radius: 2px;
+      animation: wave 1s infinite alternate;
+    }
+    @keyframes wave {
+      0% { height: 6px; }
+      100% { height: 26px; }
+    }
+    .progress-bar {
+      width: 100%;
+      height: 6px;
+      background: #E2E8F0;
+      border-radius: 9999px;
+      overflow: hidden;
+      margin: 12px 0 8px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: #4F46E5;
+      width: 0%;
+      transition: width 0.2s ease;
+      border-radius: 9999px;
+    }
+    .pairing-box {
+      margin-top: 10px;
+      padding: 8px;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 6px;
+      font-size: 10px;
+      color: #475569;
+    }
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="logo-badge">R</div>
+      <span>Reunitool Capture</span>
+    </div>
+    <span style="font-size: 10px; font-weight: 600; color: #64748B; background: #F1F5F9; padding: 2px 6px; border-radius: 4px;">MVP v1.1</span>
+  </div>
+
+  <div class="content">
+    <!-- State: IDLE -->
+    <div id="state-idle">
+      <div>
+        <div class="meeting-card">
+          <div class="badge-detected">
+            <span class="dot"></span>
+            <span id="platform-text">Meeting detected</span>
+          </div>
+          <div class="meeting-title" id="meeting-title">Weekly Team Sync</div>
+          <div class="meeting-url" id="meeting-url">https://meet.google.com/...</div>
+        </div>
+
+        <!-- Recording mode choice -->
+        <div class="mode-group">
+          <span class="mode-label">Recording mode</span>
+          <div class="mode-options">
+            <div id="card-mode-audio" class="mode-card active">
+              <div class="mode-title">
+                <input type="radio" name="mode" id="radio-audio" value="audio" checked>
+                <span>Audio only</span>
+              </div>
+              <span class="mode-desc">Léger & rapide</span>
+            </div>
+            <div id="card-mode-video" class="mode-card">
+              <div class="mode-title">
+                <input type="radio" name="mode" id="radio-video" value="video">
+                <span>Audio + video</span>
+              </div>
+              <span class="mode-desc">Capture l'écran (720p)</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="consent-box" class="consent-box">
+          Audio only recording captures tab sound. Participants will be heard in the transcript.
+        </div>
+      </div>
+
+      <div style="margin-top: 14px;">
+        <button id="btn-start" class="btn-record">Start recording</button>
+        <button id="btn-open-app" class="btn-link">Open Reunitool Dashboard →</button>
+      </div>
+    </div>
+
+    <!-- State: RECORDING -->
+    <div id="state-recording" class="hidden">
+      <div style="text-align: center;">
+        <div class="badge-detected" style="color: #DC2626; justify-content: center;">
+          <span class="dot-rec"></span>
+          <span>Enregistrement en cours</span>
+        </div>
+
+        <div class="timer" id="recording-timer">00:00</div>
+        <div id="rec-mode-pill" class="mode-pill">Audio only</div>
+        <div class="meeting-title" id="rec-title" style="text-align: center;">Reunion</div>
+
+        <div class="waveform">
+          <div class="wave-bar" style="animation-delay: 0.1s;"></div>
+          <div class="wave-bar" style="animation-delay: 0.3s;"></div>
+          <div class="wave-bar" style="animation-delay: 0.2s;"></div>
+          <div class="wave-bar" style="animation-delay: 0.5s;"></div>
+          <div class="wave-bar" style="animation-delay: 0.4s;"></div>
+        </div>
+      </div>
+
+      <button id="btn-stop" class="btn-stop">Stop recording & Upload</button>
+    </div>
+
+    <!-- State: UPLOADING -->
+    <div id="state-uploading" class="hidden" style="text-align: center; padding: 24px 0;">
+      <h3 style="font-size: 14px; margin-bottom: 6px;">Uploading meeting...</h3>
+      <p style="font-size: 11px; color: #64748B; margin-bottom: 12px;">Transmission vers le proxy Reunitool</p>
+      
+      <div class="progress-bar">
+        <div id="upload-bar-fill" class="progress-bar-fill"></div>
+      </div>
+      
+      <div style="font-size: 24px; font-weight: bold; color: #4F46E5; margin-bottom: 12px;" id="upload-percent">0%</div>
+      <p style="font-size: 11px; color: #64748B;">Ne fermez pas l'onglet avant la fin de l'upload.</p>
+    </div>
+
+    <!-- State: DONE -->
+    <div id="state-done" class="hidden" style="text-align: center; padding: 20px 0;">
+      <div style="font-size: 32px; color: #10B981; margin-bottom: 8px;">✓</div>
+      <h3 style="font-size: 14px; margin-bottom: 4px;">Meeting sent to Reunitool</h3>
+      <p style="font-size: 11px; color: #64748B; margin-bottom: 20px;">Le pipeline traite la transcription et la synthèse.</p>
+      <button id="btn-view-meeting" class="btn-record">Open meeting</button>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

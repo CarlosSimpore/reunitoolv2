@@ -1,0 +1,6 @@
+{
+  "name": "Reunitool",
+  "description": "Plateforme SaaS et extension Chrome de capture de réunions connectée à vos workflows n8n & NocoDB.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
