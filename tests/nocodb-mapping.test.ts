@@ -72,3 +72,4 @@ test('NocoDB Mapping - normalizes status and safe URLs', () => {
   assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
   assert.equal(isSafeHttpUrl(''), false);
 });
+

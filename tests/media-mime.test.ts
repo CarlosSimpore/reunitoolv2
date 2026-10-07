@@ -49,3 +49,4 @@ test('Media MIME - sniffs WebM container magic bytes correctly', () => {
   assert.equal(sniffContainer(oggHeader), 'ogg');
   assert.equal(containerMatchesMime('ogg', 'audio/ogg'), true);
 });
+

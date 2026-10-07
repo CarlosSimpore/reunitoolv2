@@ -48,3 +48,4 @@ test('Transcript View - extracts timestamp cleanly', () => {
   assert.equal(segmentTimestamp({ text: 'test', time: '02:45' }), '02:45');
   assert.equal(segmentTimestamp({ text: 'test' }), undefined);
 });
+

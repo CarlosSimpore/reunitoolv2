@@ -119,3 +119,4 @@ test('Multipart Proxy - accepts video WebM and queues job with video capture mod
   assert.equal(meeting.capture_mode, 'video');
   assert.equal(meeting.title, 'Video Session Test');
 });
+

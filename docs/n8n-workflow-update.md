@@ -118,3 +118,4 @@ Pour permettre à Reunitool de retrouver immédiatement la réunion :
    - Pour les réunions vidéo longues (> 1 heure, 500–800 Mo) :
    - Utiliser les sessions chunkées (`/api/meetings/upload/session/init` + `/api/meetings/upload/session/:id/chunk`)
    - Éviter d'accumuler de gros blobs en mémoire navigateur.
+

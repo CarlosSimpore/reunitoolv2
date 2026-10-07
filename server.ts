@@ -359,7 +359,11 @@ if (fs.existsSync(distPath)) {
   });
 }
 
-if (process.env.NODE_ENV !== 'test') {
+const isDirectExecution = process.argv[1] && (
+  process.argv[1].endsWith('server.ts') || process.argv[1].endsWith('server.js')
+);
+
+if (isDirectExecution && process.env.NODE_ENV !== 'test') {
   const serverPort = config.port || 3001;
   app.listen(serverPort, () => {
     console.log(`Reunitool server running on port ${serverPort}`);
