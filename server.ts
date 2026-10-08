@@ -495,14 +495,10 @@ if (fs.existsSync(distPath)) {
   });
 }
 
-const isDirectExecution = process.argv[1] && (
-  process.argv[1].endsWith('server.ts') || process.argv[1].endsWith('server.js')
-);
-
-if (isDirectExecution && process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test') {
   const serverPort = config.port || 3001;
-  app.listen(serverPort, () => {
-    console.log(`Reunitool server running on port ${serverPort}`);
+  app.listen(serverPort, '0.0.0.0', () => {
+    console.log(`Reunitool server running on http://0.0.0.0:${serverPort}`);
     console.log(`n8n intake: ${config.n8nWebhookUrl ? 'configured' : 'missing'}`);
     console.log(`n8n callback: ${config.n8nCallbackSecret ? 'secured with secret' : 'open'}`);
     console.log(`Database: ${config.databaseUrl ? 'PostgreSQL' : 'in-memory / local fallback'}`);
