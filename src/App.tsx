@@ -147,8 +147,6 @@ export default function App() {
         pendingActionsCount={pendingActionsCount}
         isDark={isDark}
         onToggleTheme={toggleTheme}
-        onStartRecord={() => setIsRecordOpen(true)}
-        onOpenUpload={() => setIsUploadOpen(true)}
       />
 
       {/* Main Content Area */}
@@ -179,8 +177,6 @@ export default function App() {
                   upcomingMeetings={isDemoMode ? UPCOMING_MEETINGS : []}
                   onSelectMeeting={handleSelectMeeting}
                   onStartRecord={() => setIsRecordOpen(true)}
-                  onOpenUpload={() => setIsUploadOpen(true)}
-                  onOpenTranscriptImport={() => setIsUploadOpen(true)}
                   onNavigateToMeetings={() => setCurrentTab('meetings')}
                   onNavigateToActions={() => setCurrentTab('actions')}
                   onNavigateToDocuments={() => setCurrentTab('documents')}
@@ -191,8 +187,6 @@ export default function App() {
                 <MeetingsListView
                   meetings={meetings}
                   onSelectMeeting={handleSelectMeeting}
-                  onOpenUpload={() => setIsUploadOpen(true)}
-                  onStartRecord={() => setIsRecordOpen(true)}
                 />
               )}
 
@@ -215,10 +209,7 @@ export default function App() {
               )}
 
               {currentTab === 'extension' && (
-                <ExtensionInstallView
-                  onOpenUpload={() => setIsUploadOpen(true)}
-                  onOpenRecord={() => setIsRecordOpen(true)}
-                />
+                <ExtensionInstallView />
               )}
 
               {currentTab === 'settings' && (

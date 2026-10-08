@@ -14,15 +14,9 @@ import {
   FolderArchive
 } from 'lucide-react';
 
-interface ExtensionInstallViewProps {
-  onOpenUpload: () => void;
-  onOpenRecord: () => void;
-}
+interface ExtensionInstallViewProps {}
 
-export const ExtensionInstallView: React.FC<ExtensionInstallViewProps> = ({
-  onOpenUpload,
-  onOpenRecord
-}) => {
+export const ExtensionInstallView: React.FC<ExtensionInstallViewProps> = () => {
   // Simulator state for the embedded interactive Chrome Extension mockup
   const [simState, setSimState] = useState<'idle' | 'recording' | 'uploading' | 'done'>('idle');
   const [simSeconds, setSimSeconds] = useState(145);
@@ -182,7 +176,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
               <span>Support des applications de bureau</span>
             </div>
             <p className="leading-relaxed">
-              Browser meeting capture supported. For desktop meeting apps (Zoom Desktop, Teams Desktop), use <strong>Upload recording</strong>.
+              Capture directe des séances dans le navigateur (Google Meet, Zoom Web, Teams Web). Pour les applications lourdes de bureau (Zoom Desktop, Teams Desktop), utilisez le bouton <strong>Importer</strong> dans la barre supérieure.
             </p>
           </div>
         </div>

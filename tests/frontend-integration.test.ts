@@ -107,3 +107,4 @@ test('Data Mode Separation - real mode prevents injecting fixture meetings into 
   const upcomingMeetings = isDemoMode ? mockFixtures : [];
   assert.equal(upcomingMeetings.length, 0, 'Real mode must never populate demo upcoming meetings');
 });
+

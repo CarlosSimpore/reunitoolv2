@@ -8,8 +8,7 @@ import {
   Settings,
   Chrome,
   Sun,
-  Moon,
-  UploadCloud
+  Moon
 } from 'lucide-react';
 
 export type NavigationTab =
@@ -26,8 +25,6 @@ interface SidebarProps {
   pendingActionsCount: number;
   isDark: boolean;
   onToggleTheme: () => void;
-  onStartRecord: () => void;
-  onOpenUpload: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -35,15 +32,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   pendingActionsCount,
   isDark,
-  onToggleTheme,
-  onStartRecord,
-  onOpenUpload
+  onToggleTheme
 }) => {
   const workspaceItems = [
     { id: 'home', label: 'Accueil', icon: LayoutDashboard },
     { id: 'meetings', label: 'Réunions', icon: CalendarDays },
     { id: 'actions', label: 'Mes actions', icon: CheckSquare, badge: pendingActionsCount },
     { id: 'documents', label: 'Documents', icon: FileText }
+  ];
+
+  const toolItems = [
+    { id: 'extension', label: 'Extension Chrome', icon: Chrome },
+    { id: 'settings', label: 'Paramètres', icon: Settings }
   ];
 
   return (
@@ -112,59 +112,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
 
-        {/* Capture Nav */}
+        {/* Tools & Config Nav */}
         <div>
           <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Captation
+            Outils & Paramètres
           </div>
           <nav className="space-y-0.5">
-            <button
-              onClick={onStartRecord}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white transition-colors"
-            >
-              <Radio className="w-4 h-4 text-rose-500 shrink-0" />
-              <span>Enregistrer une séance</span>
-            </button>
-
-            <button
-              onClick={onOpenUpload}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white transition-colors"
-            >
-              <UploadCloud className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Importer un enregistrement</span>
-            </button>
-
-            <button
-              onClick={() => onSelectTab('extension')}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                currentTab === 'extension'
-                  ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                  : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
-              }`}
-            >
-              <Chrome className={`w-4 h-4 shrink-0 ${currentTab === 'extension' ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
-              <span>Extension Chrome</span>
-            </button>
-          </nav>
-        </div>
-
-        {/* System Nav */}
-        <div>
-          <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Système
-          </div>
-          <nav className="space-y-0.5">
-            <button
-              onClick={() => onSelectTab('settings')}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                currentTab === 'settings'
-                  ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                  : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
-              }`}
-            >
-              <Settings className={`w-4 h-4 shrink-0 ${currentTab === 'settings' ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
-              <span>Paramètres</span>
-            </button>
+            {toolItems.map(item => {
+              const Icon = item.icon;
+              const isActive = currentTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onSelectTab(item.id as NavigationTab)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                    isActive
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
+                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 truncate">
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                </button>
+              );
+            })}
           </nav>
         </div>
       </div>

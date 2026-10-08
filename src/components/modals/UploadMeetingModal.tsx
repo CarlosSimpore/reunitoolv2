@@ -146,7 +146,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-200 dark:border-neutral-800">
           <div>
             <h3 className="text-base font-semibold text-neutral-900 dark:text-white">
-              Upload a meeting
+              Importer une séance
             </h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
               Transféré au webhook n8n pour transcription et analyse.

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Radio,
-  UploadCloud,
   FileText,
   Calendar,
   Clock,
@@ -22,8 +21,6 @@ interface DashboardViewProps {
   upcomingMeetings: UpcomingMeeting[];
   onSelectMeeting: (id: string) => void;
   onStartRecord: () => void;
-  onOpenUpload: () => void;
-  onOpenTranscriptImport: () => void;
   onNavigateToMeetings: () => void;
   onNavigateToActions: () => void;
   onNavigateToDocuments: () => void;
@@ -34,8 +31,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   upcomingMeetings,
   onSelectMeeting,
   onStartRecord,
-  onOpenUpload,
-  onOpenTranscriptImport,
   onNavigateToMeetings,
   onNavigateToActions,
   onNavigateToDocuments
@@ -77,34 +72,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         return (
           <span className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 font-medium">
             <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-            Physical meeting
+            En présentiel
           </span>
         );
       default:
         return (
           <span className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 font-medium">
             <span className="w-2 h-2 rounded-full bg-neutral-400"></span>
-            Uploaded audio
+            Audio importé
           </span>
         );
     }
   };
 
   const renderSourceBadge = (meeting: Meeting) => {
-    let label = 'Audio recording';
+    let label = 'Enregistrement audio';
     if (meeting.source === 'video_recording' || meeting.capture_mode === 'video') {
-      label = 'Video recording';
+      label = 'Enregistrement vidéo';
     } else if (meeting.source === 'imported_video') {
-      label = 'Imported video';
+      label = 'Vidéo importée';
     } else if (meeting.source === 'imported_audio') {
-      label = 'Imported audio';
+      label = 'Audio importé';
     } else if (meeting.source === 'transcript_import') {
-      label = 'Transcript import';
+      label = 'Import transcription';
     } else if (meeting.source === 'audio_recording') {
-      label = 'Audio recording';
+      label = 'Enregistrement audio';
     }
 
-    const isVideo = label.includes('Video');
+    const isVideo = label.includes('vidéo') || label.includes('Vidéo');
     return (
       <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
         {isVideo ? <Video className="w-2.5 h-2.5 text-indigo-500" /> : <FileAudio className="w-2.5 h-2.5 text-indigo-500" />}
@@ -118,7 +113,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       return (
         <span className="text-xs text-neutral-600 dark:text-neutral-300 flex items-center gap-1">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Ready</span>
+          <span>Disponible</span>
         </span>
       );
     }
@@ -126,7 +121,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       return (
         <span className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
           <AlertCircle className="w-3.5 h-3.5" />
-          <span>Failed</span>
+          <span>Échec</span>
         </span>
       );
     }
@@ -141,42 +136,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="p-6 sm:p-8 max-w-6xl mx-auto space-y-8 animate-in fade-in duration-200">
       {/* Hero Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-neutral-200/80 dark:border-neutral-800">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            Good morning, Carlos
-          </h1>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            Here's what happened in your meetings and what needs your attention.
-          </p>
-        </div>
-
-        {/* Primary and secondary CTAs */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            onClick={onStartRecord}
-            className="py-2.5 px-4 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs flex items-center gap-2 transition-all active:scale-[0.98]"
-          >
-            <Radio className="w-4 h-4 text-indigo-200 animate-pulse" />
-            <span>Record a meeting</span>
-          </button>
-
-          <button
-            onClick={onOpenUpload}
-            className="py-2.5 px-3.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-700/60 rounded-lg transition-colors flex items-center gap-1.5"
-          >
-            <UploadCloud className="w-4 h-4 text-neutral-500" />
-            <span>Upload recording</span>
-          </button>
-
-          <button
-            onClick={onOpenTranscriptImport}
-            className="py-2.5 px-3.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-700/60 rounded-lg transition-colors flex items-center gap-1.5"
-          >
-            <FileText className="w-4 h-4 text-neutral-500" />
-            <span>Import transcript</span>
-          </button>
-        </div>
+      <div className="pb-4 border-b border-neutral-200/80 dark:border-neutral-800">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
+          Tableau de bord
+        </h1>
+        <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
+          Vue d'ensemble de vos séances, décisions et actions en cours.
+        </p>
       </div>
 
       {/* Metrics Bar (Tabular Figures) */}
@@ -186,7 +152,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
         >
           <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Total Meetings Processed
+            Séances enregistrées
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
@@ -194,7 +160,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             {processingMeetingsCount > 0 && (
               <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-                ({processingMeetingsCount} processing)
+                ({processingMeetingsCount} en cours)
               </span>
             )}
           </div>
@@ -205,13 +171,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
         >
           <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Open Action Items
+            Actions en attente
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
               {pendingActionsTotal}
             </span>
-            <span className="text-xs text-neutral-400">assigned to team</span>
+            <span className="text-xs text-neutral-400">à traiter</span>
           </div>
         </div>
 
@@ -220,7 +186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
         >
           <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Generated Google Docs
+            Comptes rendus et documents
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
@@ -307,13 +273,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Recent meetings
+            Séances récentes
           </h2>
           <button
             onClick={onNavigateToMeetings}
             className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
           >
-            <span>View all meetings ({meetings.length})</span>
+            <span>Voir toutes les séances ({meetings.length})</span>
             <ArrowRight className="w-3 h-3" />
           </button>
         </div>

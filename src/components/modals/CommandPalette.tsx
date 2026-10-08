@@ -54,7 +54,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const quickActions = [
     {
       id: 'record',
-      label: 'Record a meeting now',
+      label: 'Enregistrer une séance en direct',
       icon: Radio,
       action: () => {
         onClose();
@@ -63,7 +63,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: 'upload',
-      label: 'Upload audio or transcript',
+      label: 'Importer un fichier audio ou transcription',
       icon: UploadCloud,
       action: () => {
         onClose();
@@ -72,7 +72,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: 'extension',
-      label: 'Install Chrome Extension',
+      label: 'Guide d\'installation de l\'extension Chrome',
       icon: Chrome,
       action: () => {
         onClose();
@@ -81,7 +81,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: 'actions',
-      label: 'View pending action items',
+      label: 'Consulter les actions en attente',
       icon: CheckSquare,
       action: () => {
         onClose();
@@ -99,7 +99,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <input
             autoFocus
             type="text"
-            placeholder="Type a command or search meetings..."
+            placeholder="Rechercher une réunion, une action ou une commande..."
             value={query}
             onChange={e => setQuery(e.target.value)}
             className="w-full py-3.5 px-3 text-sm bg-transparent text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
@@ -117,7 +117,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {/* Quick actions */}
           <div>
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-              Quick Actions
+              Actions rapides
             </div>
             <div className="space-y-0.5">
               {quickActions.map(action => {
@@ -139,12 +139,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {/* Meetings match */}
           <div>
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-              Meetings ({filteredMeetings.length})
+              Séances ({filteredMeetings.length})
             </div>
             <div className="space-y-0.5">
               {filteredMeetings.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs text-neutral-400">
-                  No matching meetings found.
+                  Aucune réunion correspondante trouvée.
                 </div>
               ) : (
                 filteredMeetings.map(m => (

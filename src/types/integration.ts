@@ -9,3 +9,4 @@ export type HealthFetchState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'success'; data: IntegrationHealth };
+

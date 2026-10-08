@@ -18,15 +18,11 @@ import { Meeting, MeetingPlatform } from '../../types/meeting';
 interface MeetingsListViewProps {
   meetings: Meeting[];
   onSelectMeeting: (id: string) => void;
-  onOpenUpload: () => void;
-  onStartRecord: () => void;
 }
 
 export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
   meetings,
-  onSelectMeeting,
-  onOpenUpload,
-  onStartRecord
+  onSelectMeeting
 }) => {
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState<string>('all');
@@ -109,20 +105,20 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
   };
 
   const renderSourceBadge = (meeting: Meeting) => {
-    let label = 'Audio recording';
+    let label = 'Enregistrement audio';
     if (meeting.source === 'video_recording' || meeting.capture_mode === 'video') {
-      label = 'Video recording';
+      label = 'Enregistrement vidéo';
     } else if (meeting.source === 'imported_video') {
-      label = 'Imported video';
+      label = 'Vidéo importée';
     } else if (meeting.source === 'imported_audio') {
-      label = 'Imported audio';
+      label = 'Audio importé';
     } else if (meeting.source === 'transcript_import') {
-      label = 'Transcript import';
+      label = 'Import transcription';
     } else if (meeting.source === 'audio_recording') {
-      label = 'Audio recording';
+      label = 'Enregistrement audio';
     }
 
-    const isVideo = label.includes('Video');
+    const isVideo = label.includes('vidéo') || label.includes('Vidéo');
     return (
       <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
         {isVideo ? <Video className="w-2.5 h-2.5 text-indigo-500" /> : <FileAudio className="w-2.5 h-2.5 text-indigo-500" />}
@@ -136,7 +132,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
       return (
         <span className="text-xs text-neutral-700 dark:text-neutral-300 flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Ready</span>
+          <span>Disponible</span>
         </span>
       );
     }
@@ -144,7 +140,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
       return (
         <span className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
           <AlertCircle className="w-3.5 h-3.5" />
-          <span>Failed</span>
+          <span>Échec</span>
         </span>
       );
     }
@@ -158,31 +154,14 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
 
   return (
     <div className="p-6 sm:p-8 max-w-6xl mx-auto space-y-6 animate-in fade-in duration-200">
-      {/* Title & Top Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            Réunions
-          </h1>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Recherchez et consultez toutes les réunions capturées et enregistrées dans REUNItool.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onOpenUpload}
-            className="px-3.5 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-700/60 rounded-lg transition-colors"
-          >
-            Upload
-          </button>
-          <button
-            onClick={onStartRecord}
-            className="px-3.5 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
-          >
-            + Record meeting
-          </button>
-        </div>
+      {/* Title */}
+      <div className="pb-2 border-b border-neutral-200/80 dark:border-neutral-800">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+          Réunions
+        </h1>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+          Recherchez et consultez toutes les réunions capturées et enregistrées dans REUNItool.
+        </p>
       </div>
 
       {/* Filter & Search Bar */}
@@ -245,11 +224,11 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-neutral-50 dark:bg-neutral-950/70 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium">
               <tr>
-                <th className="py-3 px-5">Meeting</th>
+                <th className="py-3 px-5">Séance</th>
                 <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Platform</th>
+                <th className="py-3 px-4">Plateforme</th>
                 <th className="py-3 px-4">Participants</th>
-                <th className="py-3 px-5 text-right">Status</th>
+                <th className="py-3 px-5 text-right">Statut</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-200/80 dark:divide-neutral-800 text-neutral-700 dark:text-neutral-300">
