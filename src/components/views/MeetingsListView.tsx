@@ -162,10 +162,10 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            Meetings
+            Réunions
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Recherchez et consultez toutes les réunions capturées et synchronisées dans NocoDB.
+            Recherchez et consultez toutes les réunions capturées et enregistrées dans REUNItool.
           </p>
         </div>
 

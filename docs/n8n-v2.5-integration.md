@@ -158,3 +158,4 @@ X-Webhook-Secret: <N8N_CALLBACK_SECRET>
 - Le endpoint `/api/v1/n8n/callback` est **idempotent**.
 - Si n8n rejoue le webhook suite à un timeout réseau, REUNItool effectue une mise à jour SQL `ON CONFLICT (reunion_id) DO UPDATE` sur le compte rendu et remplace sans duplication les tâches Kanban associées.
 - Les réunions mises à jour passent au statut `A_REVISER` pour relecture humaine par le directeur de cabinet ou l'agent habilité.
+

@@ -83,26 +83,34 @@ export const GoogleDocPreviewModal: React.FC<GoogleDocPreviewModalProps> = ({
             </div>
 
             {/* Attendance & Roles */}
-            <div className="grid grid-cols-2 gap-4 text-xs bg-neutral-50 dark:bg-neutral-900/40 p-4 rounded-lg border border-neutral-200/70 dark:border-neutral-800">
-              <div>
-                <p className="text-neutral-400 font-medium text-[11px]">Présidence</p>
-                <p className="font-semibold text-neutral-800 dark:text-neutral-200">
-                  {meeting.president || meeting.organizer || 'Carlos Simpore'}
-                </p>
+            {(meeting.president || meeting.organizer || meeting.secretary || meeting.participants.length > 0) && (
+              <div className="grid grid-cols-2 gap-4 text-xs bg-neutral-50 dark:bg-neutral-900/40 p-4 rounded-lg border border-neutral-200/70 dark:border-neutral-800">
+                {(meeting.president || meeting.organizer) && (
+                  <div>
+                    <p className="text-neutral-400 font-medium text-[11px]">Présidence</p>
+                    <p className="font-semibold text-neutral-800 dark:text-neutral-200">
+                      {meeting.president || meeting.organizer}
+                    </p>
+                  </div>
+                )}
+                {meeting.secretary && (
+                  <div>
+                    <p className="text-neutral-400 font-medium text-[11px]">Secrétariat de séance</p>
+                    <p className="font-semibold text-neutral-800 dark:text-neutral-200">
+                      {meeting.secretary}
+                    </p>
+                  </div>
+                )}
+                {meeting.participants.length > 0 && (
+                  <div className="col-span-2 pt-2 border-t border-neutral-200/50 dark:border-neutral-800">
+                    <p className="text-neutral-400 font-medium text-[11px] mb-1">Participants</p>
+                    <p className="text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                      {meeting.participants.join(' · ')}
+                    </p>
+                  </div>
+                )}
               </div>
-              <div>
-                <p className="text-neutral-400 font-medium text-[11px]">Secrétariat de séance</p>
-                <p className="font-semibold text-neutral-800 dark:text-neutral-200">
-                  {meeting.secretary || 'Éléonore Vance'}
-                </p>
-              </div>
-              <div className="col-span-2 pt-2 border-t border-neutral-200/50 dark:border-neutral-800">
-                <p className="text-neutral-400 font-medium text-[11px] mb-1">Participants</p>
-                <p className="text-neutral-700 dark:text-neutral-300 leading-relaxed">
-                  {meeting.participants.join(' · ')}
-                </p>
-              </div>
-            </div>
+            )}
 
             {/* Executive Summary */}
             <div className="space-y-3">

@@ -11,18 +11,7 @@ import {
   ListFilter
 } from 'lucide-react';
 import { Meeting } from '../../types/meeting';
-
-interface KanbanTask {
-  id: string;
-  reunion_id: string;
-  titre: string;
-  responsable_nom?: string;
-  responsable_email?: string;
-  echeance?: string;
-  priorite: 'P1-Critique' | 'P2-Haute' | 'P3-Moyenne' | 'P4-Basse';
-  statut: 'A_FAIRE' | 'EN_COURS' | 'TERMINE';
-  meetingTitle?: string;
-}
+import { kanbanRepository, KanbanTask } from '../../services/kanban-repository';
 
 interface MyActionsViewProps {
   meetings: Meeting[];
@@ -41,33 +30,22 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
   useEffect(() => {
     let isMounted = true;
     const fetchTasks = async () => {
-      try {
-        const res = await fetch('/api/kanban');
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.list) && data.list.length > 0) {
-            const mapped: KanbanTask[] = data.list.map((t: any) => {
-              const m = meetings.find(item => item.id === t.reunion_id);
-              return {
-                id: t.id,
-                reunion_id: t.reunion_id,
-                titre: t.titre,
-                responsable_nom: t.responsable_nom,
-                responsable_email: t.responsable_email,
-                echeance: t.echeance ? String(t.echeance).slice(0, 10) : undefined,
-                priorite: t.priorite || 'P3-Moyenne',
-                statut: t.statut || 'A_FAIRE',
-                meetingTitle: m?.title
-              };
-            });
-            if (isMounted) setTasks(mapped);
-            return;
-          }
-        }
-      } catch {}
+      const backendTasks = await kanbanRepository.list();
+      if (backendTasks && backendTasks.length > 0) {
+        const mapped: (KanbanTask & { meetingTitle?: string })[] = backendTasks.map(t => {
+          const m = meetings.find(item => item.id === t.reunion_id);
+          return {
+            ...t,
+            echeance: t.echeance ? String(t.echeance).slice(0, 10) : undefined,
+            meetingTitle: m?.title
+          };
+        });
+        if (isMounted) setTasks(mapped);
+        return;
+      }
 
       // Fallback from meetings array
-      const localTasks: KanbanTask[] = [];
+      const localTasks: (KanbanTask & { meetingTitle?: string })[] = [];
       meetings.forEach(m => {
         (m.recommendations || []).forEach(r => {
           let prio: any = 'P3-Moyenne';
@@ -102,15 +80,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
       prev.map(t => (t.id === taskId ? { ...t, statut: newStatut } : t))
     );
 
-    try {
-      await fetch(`/api/kanban/${taskId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ statut: newStatut })
-      });
-    } catch (err) {
-      console.warn('[Kanban] Status update network sync warning:', err);
-    }
+    await kanbanRepository.updateStatus(taskId, newStatut);
   };
 
   const isOverdue = (dateStr?: string) => {

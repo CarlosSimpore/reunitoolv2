@@ -1,5 +1,5 @@
 import { Meeting, MeetingPlatform, ProcessingJob, MeetingStatus, CaptureMode } from '../types/meeting';
-import { meetingRepository } from './nocodb-adapter';
+import { meetingRepository } from './meeting-repository';
 
 export interface RecordingPayload {
   source: 'reunitool' | 'chrome_extension' | 'web_upload';

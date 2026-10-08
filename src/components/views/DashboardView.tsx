@@ -227,7 +227,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {completedMeetingsCount}
             </span>
             <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-              Synchronisés NocoDB
+              Comptes rendus disponibles
             </span>
           </div>
         </div>
@@ -247,49 +247,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          {upcomingMeetings.map(up => (
-            <div
-              key={up.id}
-              className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 flex flex-col justify-between space-y-3 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-neutral-500">
-                  <span className="font-mono tabular-nums font-medium text-neutral-700 dark:text-neutral-300">
-                    {up.time_start} - {up.time_end}
-                  </span>
-                  {renderPlatformBadge(up.platform)}
+        {upcomingMeetings.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {upcomingMeetings.map(up => (
+              <div
+                key={up.id}
+                className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 flex flex-col justify-between space-y-3 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-neutral-500">
+                    <span className="font-mono tabular-nums font-medium text-neutral-700 dark:text-neutral-300">
+                      {up.time_start} - {up.time_end}
+                    </span>
+                    {renderPlatformBadge(up.platform)}
+                  </div>
+                  <h3 className="text-xs font-semibold text-neutral-900 dark:text-white leading-snug">
+                    {up.title}
+                  </h3>
+                  <p className="text-[11px] text-neutral-400 truncate">
+                    {up.participants.join(', ')}
+                  </p>
                 </div>
-                <h3 className="text-xs font-semibold text-neutral-900 dark:text-white leading-snug">
-                  {up.title}
-                </h3>
-                <p className="text-[11px] text-neutral-400 truncate">
-                  {up.participants.join(', ')}
-                </p>
-              </div>
 
-              <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between">
-                <a
-                  href={up.meeting_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[11px] text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 font-medium flex items-center gap-1"
-                >
-                  <span>Join tab</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between">
+                  <a
+                    href={up.meeting_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 font-medium flex items-center gap-1"
+                  >
+                    <span>Rejoindre l'onglet</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
 
-                <button
-                  onClick={onStartRecord}
-                  className="px-2.5 py-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 rounded-md transition-colors flex items-center gap-1.5"
-                >
-                  <Radio className="w-3 h-3 animate-pulse" />
-                  <span>Record</span>
-                </button>
+                  <button
+                    onClick={onStartRecord}
+                    className="px-2.5 py-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 rounded-md transition-colors flex items-center gap-1.5"
+                  >
+                    <Radio className="w-3 h-3 animate-pulse" />
+                    <span>Enregistrer</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-6 rounded-xl border border-dashed border-neutral-200 dark:border-neutral-800 bg-white/50 dark:bg-neutral-900/40 text-center space-y-2">
+            <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">
+              Aucune séance à venir synchronisée
+            </p>
+            <p className="text-[11px] text-neutral-400 max-w-sm mx-auto">
+              Utilisez le bouton "Enregistrer une séance" ou lancez la capture directement depuis Google Meet avec l'extension Chrome.
+            </p>
+          </div>
+        )}
       </section>
 
       {/* Recent Meetings */}

@@ -5,13 +5,11 @@ import {
   CheckSquare,
   FileText,
   Radio,
-  Puzzle,
   Settings,
   Chrome,
   Sun,
   Moon,
-  Shield,
-  ExternalLink
+  UploadCloud
 } from 'lucide-react';
 
 export type NavigationTab =
@@ -20,7 +18,6 @@ export type NavigationTab =
   | 'actions'
   | 'documents'
   | 'extension'
-  | 'integrations'
   | 'settings';
 
 interface SidebarProps {
@@ -42,17 +39,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onStartRecord,
   onOpenUpload
 }) => {
-  const navItems = [
-    { id: 'home', label: 'Home', icon: LayoutDashboard },
-    { id: 'meetings', label: 'Meetings', icon: CalendarDays },
-    { id: 'actions', label: 'My actions', icon: CheckSquare, badge: pendingActionsCount },
+  const workspaceItems = [
+    { id: 'home', label: 'Accueil', icon: LayoutDashboard },
+    { id: 'meetings', label: 'Réunions', icon: CalendarDays },
+    { id: 'actions', label: 'Mes actions', icon: CheckSquare, badge: pendingActionsCount },
     { id: 'documents', label: 'Documents', icon: FileText }
-  ];
-
-  const secondaryNavItems = [
-    { id: 'extension', label: 'Chrome Extension', icon: Chrome },
-    { id: 'integrations', label: 'Integrations', icon: Puzzle },
-    { id: 'settings', label: 'Settings', icon: Settings }
   ];
 
   return (
@@ -68,42 +59,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div className="flex flex-col">
             <span className="font-semibold text-base tracking-tight text-neutral-900 dark:text-white leading-none">
-              Reunitool
+              REUNItool
             </span>
             <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium mt-1">
-              n8n Meeting Intelligence
+              Intelligence de Séances
             </span>
           </div>
         </div>
 
         <button
           onClick={onToggleTheme}
-          aria-label="Toggle theme"
+          aria-label="Changer de thème"
           className="p-1.5 rounded-md text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
         >
           {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
       </div>
 
-      {/* Quick Action Button */}
-      <div className="p-3">
-        <button
-          onClick={onStartRecord}
-          className="w-full py-2.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98]"
-        >
-          <Radio className="w-3.5 h-3.5 animate-pulse" />
-          <span>Record a meeting</span>
-        </button>
-      </div>
-
       {/* Main Navigation */}
-      <div className="flex-1 px-3 py-2 space-y-6 overflow-y-auto">
+      <div className="flex-1 px-3 py-3 space-y-6 overflow-y-auto">
+        {/* Workspace Nav */}
         <div>
           <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Workspace
+            Espace de travail
           </div>
           <nav className="space-y-0.5">
-            {navItems.map(item => {
+            {workspaceItems.map(item => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
               return (
@@ -131,65 +112,78 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
 
-        {/* Capture Section */}
+        {/* Capture Nav */}
         <div>
           <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Capture & Setup
+            Captation
           </div>
           <nav className="space-y-0.5">
+            <button
+              onClick={onStartRecord}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white transition-colors"
+            >
+              <Radio className="w-4 h-4 text-rose-500 shrink-0" />
+              <span>Enregistrer une séance</span>
+            </button>
+
             <button
               onClick={onOpenUpload}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white transition-colors"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-              <span>Upload recording</span>
+              <UploadCloud className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>Importer un enregistrement</span>
             </button>
 
-            {secondaryNavItems.map(item => {
-              const Icon = item.icon;
-              const isActive = currentTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSelectTab(item.id as NavigationTab)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
+            <button
+              onClick={() => onSelectTab('extension')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                currentTab === 'extension'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
+                  : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
+              }`}
+            >
+              <Chrome className={`w-4 h-4 shrink-0 ${currentTab === 'extension' ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
+              <span>Extension Chrome</span>
+            </button>
           </nav>
         </div>
 
-        {/* Minimal Engine Info Box */}
-        <div className="p-3 rounded-lg border border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-50/70 dark:bg-neutral-950/40 text-[11px] text-neutral-500 dark:text-neutral-400 space-y-1.5">
-          <div className="flex items-center gap-1.5 font-medium text-neutral-700 dark:text-neutral-300">
-            <Shield className="w-3.5 h-3.5 text-indigo-500" />
-            <span>n8n Engine Active</span>
+        {/* System Nav */}
+        <div>
+          <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+            Système
           </div>
-          <p className="leading-snug text-[10px]">
-            Whisper, ASR et génération de rapports Google Docs pilotés par n8n.
-          </p>
+          <nav className="space-y-0.5">
+            <button
+              onClick={() => onSelectTab('settings')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                currentTab === 'settings'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
+                  : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
+              }`}
+            >
+              <Settings className={`w-4 h-4 shrink-0 ${currentTab === 'settings' ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
+              <span>Paramètres</span>
+            </button>
+          </nav>
         </div>
       </div>
 
-      {/* User Footer Profile */}
+      {/* User / Workspace Footer */}
       <div className="p-3 border-t border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/40 dark:bg-neutral-900/60">
-        <div className="flex items-center gap-3 p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-700 to-violet-500 text-white font-semibold text-xs flex items-center justify-center shrink-0">
-            CS
+        <div
+          onClick={() => onSelectTab('settings')}
+          className="flex items-center gap-3 p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors"
+        >
+          <div className="w-8 h-8 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-semibold text-xs flex items-center justify-center shrink-0">
+            US
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-neutral-900 dark:text-white truncate">
-              Carlos Simpore
+              Utilisateur Système
             </p>
             <p className="text-[11px] text-neutral-400 dark:text-neutral-500 truncate">
-              Direction Générale
+              Cabinet / RLS Actif
             </p>
           </div>
         </div>

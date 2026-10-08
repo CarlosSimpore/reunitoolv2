@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { FileText, ExternalLink, Calendar, Eye, Download, Search, CheckCircle2 } from 'lucide-react';
 import { Meeting, GeneratedDocument } from '../../types/meeting';
-import { GENERATED_DOCUMENTS_FIXTURES } from '../../services/demo-data';
 
 interface DocumentsViewProps {
   meetings: Meeting[];

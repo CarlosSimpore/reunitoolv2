@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   Building,
@@ -6,61 +6,110 @@ import {
   Puzzle,
   Chrome,
   Key,
-  CheckCircle2,
   Copy,
   Check,
   RefreshCw,
-  ExternalLink,
-  ShieldAlert,
-  Server
+  Server,
+  Database,
+  AlertTriangle,
+  Info
 } from 'lucide-react';
-import { meetingRepository } from '../../services/nocodb-adapter';
+import { IntegrationHealth, HealthFetchState } from '../../types/integration';
 
 interface SettingsViewProps {
   onResetData: () => void;
   onNavigateToExtension: () => void;
+  defaultTab?: 'profile' | 'organization' | 'capture' | 'integrations';
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetData,
-  onNavigateToExtension
+  onNavigateToExtension,
+  defaultTab = 'profile'
 }) => {
-  const [activeSection, setActiveSection] = useState<'profile' | 'organization' | 'capture' | 'integrations'>('profile');
+  const [activeSection, setActiveSection] = useState<'profile' | 'organization' | 'capture' | 'integrations'>(defaultTab);
 
-  // Form states
-  const [userName, setUserName] = useState('Carlos Simpore');
-  const [userEmail, setUserEmail] = useState('carlossimpore47@gmail.com');
-  const [orgName, setOrgName] = useState('Direction Générale / Acme Group');
-  const [language, setLanguage] = useState('fr');
-  const [autoOpen, setAutoOpen] = useState(true);
-  const [audioOnly, setAudioOnly] = useState(true);
+  // Read-only / dev profile
+  const userName = 'Utilisateur Système';
+  const userEmail = 'agent@reunitool.gouv.fr';
+  const orgName = 'Ministère de la Santé / Direction de Cabinet';
 
-  // Pairing code state
+  // Client-side preferences persisted in localStorage
+  const [language, setLanguage] = useState(() => {
+    try {
+      return localStorage.getItem('reunitool_pref_lang') || 'fr';
+    } catch {
+      return 'fr';
+    }
+  });
+
+  const [autoOpen, setAutoOpen] = useState(() => {
+    try {
+      return localStorage.getItem('reunitool_pref_auto_open') === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const [audioOnly, setAudioOnly] = useState(() => {
+    try {
+      return localStorage.getItem('reunitool_pref_audio_only') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const [prefSavedMessage, setPrefSavedMessage] = useState(false);
+
+  // Pairing code state - explicitly on demand only
   const [pairingCode, setPairingCode] = useState<string>('');
   const [codeExpiry, setCodeExpiry] = useState<string>('');
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Real integration health from /api/health
+  const [healthState, setHealthState] = useState<HealthFetchState>({ status: 'loading' });
+
+  const fetchHealth = async () => {
+    try {
+      setHealthState({ status: 'loading' });
+      const res = await fetch('/api/health');
+      if (res.ok) {
+        const data: IntegrationHealth = await res.json();
+        setHealthState({ status: 'success', data });
+      } else {
+        setHealthState({ status: 'error', message: `Erreur HTTP ${res.status}` });
+      }
+    } catch (err: any) {
+      setHealthState({ status: 'error', message: err?.message || 'Serveur indisponible' });
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === 'integrations') {
+      fetchHealth();
+    }
+  }, [activeSection]);
 
   const fetchNewPairingCode = async () => {
     setIsGeneratingCode(true);
+    setGenerateError(null);
     try {
       const res = await fetch('/api/extension/pairing-code', { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         setPairingCode(data.code || '');
         setCodeExpiry(data.expiresAt || '');
+      } else {
+        setGenerateError('Impossible de générer le code (accès refusé ou route indisponible)');
       }
     } catch {
-      // Server offline
+      setGenerateError('Le serveur local est injoignable');
     } finally {
       setIsGeneratingCode(false);
     }
   };
-
-  React.useEffect(() => {
-    fetchNewPairingCode();
-  }, []);
 
   const copyToken = () => {
     if (pairingCode) {
@@ -70,30 +119,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSaveCapturePrefs = (e: React.FormEvent) => {
     e.preventDefault();
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
+    try {
+      localStorage.setItem('reunitool_pref_lang', language);
+      localStorage.setItem('reunitool_pref_auto_open', String(autoOpen));
+      localStorage.setItem('reunitool_pref_audio_only', String(audioOnly));
+      setPrefSavedMessage(true);
+      setTimeout(() => setPrefSavedMessage(false), 2000);
+    } catch (err) {
+      console.warn('Storage unavailable', err);
+    }
   };
+
+  const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo';
 
   return (
     <div className="p-6 sm:p-8 max-w-4xl mx-auto space-y-8 animate-in fade-in duration-200">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-          Settings
+          Paramètres
         </h1>
         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-          Gérez votre profil, vos préférences de capture et vos intégrations automatisées.
+          Gérez votre profil, vos préférences locales de capture et consultez la santé réelle des intégrations.
         </p>
       </div>
 
       {/* Tabs */}
       <div className="flex border-b border-neutral-200 dark:border-neutral-800 gap-6 text-xs font-medium">
         {[
-          { id: 'profile', label: 'Profile', icon: User },
-          { id: 'organization', label: 'Organization', icon: Building },
-          { id: 'capture', label: 'Meeting capture', icon: Radio },
-          { id: 'integrations', label: 'Integrations', icon: Puzzle }
+          { id: 'profile', label: 'Profil', icon: User },
+          { id: 'organization', label: 'Organisation', icon: Building },
+          { id: 'capture', label: 'Préférences de capture', icon: Radio },
+          { id: 'integrations', label: 'Intégrations', icon: Puzzle }
         ].map(tab => {
           const Icon = tab.icon;
           const isActive = activeSection === tab.id;
@@ -114,123 +172,120 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         })}
       </div>
 
-      {saveSuccess && (
-        <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          <span>Paramètres enregistrés avec succès.</span>
-        </div>
-      )}
-
-      {/* Profile Section */}
+      {/* Profile Section (Read-only without fake save) */}
       {activeSection === 'profile' && (
-        <form onSubmit={handleSave} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            User Profile
-          </h2>
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+              Profil utilisateur
+            </h2>
+            <span className="text-[11px] font-mono text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded">
+              Lecture seule
+            </span>
+          </div>
 
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-indigo-700 to-violet-500 text-white font-bold text-lg flex items-center justify-center">
-              CS
+            <div className="w-14 h-14 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-bold text-lg flex items-center justify-center">
+              US
             </div>
             <div>
               <p className="text-xs font-semibold text-neutral-900 dark:text-white">
-                Carlos Simpore
+                {userName}
               </p>
               <p className="text-[11px] text-neutral-400">
-                Organisateur & Administrateur Workspace
+                Directeur de Cabinet / Agent habilité
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
             <div>
-              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Full name
+              <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+                Nom complet
               </label>
               <input
+                readOnly
                 type="text"
                 value={userName}
-                onChange={e => setUserName(e.target.value)}
-                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
+                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-300 cursor-not-allowed focus:outline-hidden"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Email address
+              <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+                Adresse email
               </label>
               <input
+                readOnly
                 type="email"
                 value={userEmail}
-                onChange={e => setUserEmail(e.target.value)}
-                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
+                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-300 cursor-not-allowed focus:outline-hidden"
               />
             </div>
           </div>
 
-          <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
-            >
-              Save profile
-            </button>
+          <div className="pt-2 flex items-center gap-2 text-xs text-neutral-500">
+            <Info className="w-4 h-4 text-neutral-400 shrink-0" />
+            <span>L'édition de profil utilisateur sera disponible avec l'annuaire ministériel (SSO).</span>
           </div>
-        </form>
+        </div>
       )}
 
       {/* Organization Section */}
       {activeSection === 'organization' && (
-        <form onSubmit={handleSave} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Organization Settings
-          </h2>
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+              Organisation & Périmètre
+            </h2>
+            <span className="text-[11px] font-mono text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded">
+              Multi-tenant RLS
+            </span>
+          </div>
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Organization name
+              <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+                Nom de l'organisation
               </label>
               <input
+                readOnly
                 type="text"
                 value={orgName}
-                onChange={e => setOrgName(e.target.value)}
-                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
+                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-300 cursor-not-allowed focus:outline-hidden"
               />
             </div>
 
             <div className="p-3 bg-neutral-50 dark:bg-neutral-950 rounded-lg text-xs text-neutral-500 space-y-1 border border-neutral-200/80 dark:border-neutral-800">
               <p className="font-semibold text-neutral-700 dark:text-neutral-300">
-                Gouvernance et confidentialité
+                Gouvernance et confidentialité (v2.5)
               </p>
               <p>
-                Les procès-verbaux de comités et CASEM sont centralisés sous le compte de votre organisation.
+                Toutes les séances de travail et procès-verbaux sont cloisonnés au niveau PostgreSQL par organisation via <code className="font-mono text-[10px] bg-neutral-200/70 dark:bg-neutral-800 px-1 py-0.5 rounded">app.current_org_id</code>. Les réunions confidentielles sont réservées au Directeur de Cabinet et au Super Administrateur.
               </p>
             </div>
           </div>
-
-          <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
-            >
-              Save organization
-            </button>
-          </div>
-        </form>
+        </div>
       )}
 
-      {/* Meeting Capture Preferences */}
+      {/* Meeting Capture Preferences (Real localStorage save) */}
       {activeSection === 'capture' && (
-        <form onSubmit={handleSave} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
-          <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            Meeting Capture Preferences
-          </h2>
+        <form onSubmit={handleSaveCapturePrefs} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+              Préférences locales de capture
+            </h2>
+            {prefSavedMessage && (
+              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                Préférences enregistrées
+              </span>
+            )}
+          </div>
 
           <div className="space-y-4 text-xs">
             <div>
               <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Preferred transcription language
+                Langue de transcription préférée
               </label>
               <select
                 value={language}
@@ -252,7 +307,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span className="text-neutral-700 dark:text-neutral-300">
-                  Auto-open meeting page after upload completes
+                  Ouvrir automatiquement le détail de la séance après upload
                 </span>
               </label>
 
@@ -264,7 +319,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span className="text-neutral-700 dark:text-neutral-300">
-                  Audio-only default (recommandé pour réduire la taille et préserver la bande passante)
+                  Mode Audio seul par défaut (recommandé pour réduire l'empreinte réseau)
                 </span>
               </label>
             </div>
@@ -275,181 +330,254 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="submit"
               className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
             >
-              Save capture preferences
+              Enregistrer les préférences
             </button>
           </div>
         </form>
       )}
 
-      {/* Integrations Section */}
+      {/* Truthful Integrations Section */}
       {activeSection === 'integrations' && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              Connected Integrations
-            </h2>
-            <p className="text-xs text-neutral-400">
-              Les identifiants et clés API n'apparaissent jamais dans le navigateur et sont orchestrés de façon sécurisée via variables d'environnement.
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              {/* Chrome Extension Card */}
-              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Chrome className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                      Chrome Extension
-                    </span>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Prêt</span>
-                  </span>
-                </div>
-                <p className="text-[11px] text-neutral-500">
-                  Capture Google Meet, Zoom Web et Teams avec token de jumelage sécurisé.
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  Santé des services & Intégrations
+                </h2>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                  Statuts réels vérifiés dynamiquement via <code className="font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded">GET /api/health</code>.
                 </p>
-                <div className="pt-2 flex items-center justify-between">
-                  <button
-                    onClick={onNavigateToExtension}
-                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
-                  >
-                    Instructions d'installation →
-                  </button>
-                </div>
               </div>
+              <button
+                onClick={fetchHealth}
+                className="px-2.5 py-1 text-xs text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded flex items-center gap-1 border border-neutral-200 dark:border-neutral-700"
+              >
+                <RefreshCw className={`w-3 h-3 ${healthState.status === 'loading' ? 'animate-spin' : ''}`} />
+                <span>Actualiser</span>
+              </button>
+            </div>
 
-              {/* n8n Engine Card */}
-              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-3">
+            {/* Integration Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              {/* 1. REUNItool Backend API */}
+              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Server className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                      n8n Webhook Pipeline
+                      Backend REUNItool
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Connected</span>
-                  </span>
+                  {healthState.status === 'loading' ? (
+                    <span className="text-[11px] text-neutral-400">Vérification...</span>
+                  ) : healthState.status === 'success' && healthState.data.server === 'ok' ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      Opérationnel
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                      Indisponible
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Whisper, prompts de gouvernance et structuration exécutés sur votre instance n8n.
+                  Serveur proxy Express, validation binaire des flux audio/vidéo et gestion des sessions.
                 </p>
-                <div className="text-[10px] text-neutral-400 font-mono">
-                  Proxy route: /api/meetings/process
-                </div>
               </div>
 
-              {/* NocoDB Card */}
-              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-3">
+              {/* 2. PostgreSQL Database */}
+              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Database className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+                      PostgreSQL (RLS)
+                    </span>
+                  </div>
+                  {healthState.status === 'loading' ? (
+                    <span className="text-[11px] text-neutral-400">Vérification...</span>
+                  ) : healthState.status === 'success' && healthState.data.database === 'ok' ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      Connecté
+                    </span>
+                  ) : healthState.status === 'success' && healthState.data.database === 'fallback' ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      Fallback développement
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                      Erreur
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  {healthState.status === 'success' && healthState.data.database === 'fallback'
+                    ? 'DATABASE_URL non configuré ; le système utilise le stockage local de développement.'
+                    : 'Base relationnelle souveraine avec politiques Row Level Security multi-tenant.'}
+                </p>
+              </div>
+
+              {/* 3. n8n Pipeline */}
+              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Puzzle className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                      NocoDB
+                      Pipeline n8n
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Synchronisé</span>
+                  {healthState.status === 'loading' ? (
+                    <span className="text-[11px] text-neutral-400">Vérification...</span>
+                  ) : healthState.status === 'success' && healthState.data.n8n_configured ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                      Configuré
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                      Non configuré
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Webhook intake de transmission des fichiers audio/vidéo vers Whisper et le modèle de synthèse.
+                </p>
+                {healthState.status === 'success' && !healthState.data.callback_secret_configured && (
+                  <div className="flex items-center gap-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    <span>Secret de callback webhook non configuré dans l'environnement</span>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Chrome Extension */}
+              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Chrome className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+                      Extension Chrome
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                    Jumelage disponible
                   </span>
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Stockage centralisé des comptes rendus, décisions et métadonnées.
+                  Capte les réunions Meet, Zoom et Teams en flux audio double ou audio+vidéo.
                 </p>
-                <div className="text-[10px] text-neutral-400 font-mono">
-                  Table : m_meetings
-                </div>
+                <button
+                  type="button"
+                  onClick={onNavigateToExtension}
+                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline pt-1 block"
+                >
+                  Voir le guide d'installation →
+                </button>
               </div>
 
-              {/* Google Drive / Docs Card */}
-              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-3">
+              {/* 5. Google Drive & Docs */}
+              <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-2.5 md:col-span-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Key className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <Key className="w-4 h-4 text-neutral-500" />
                     <span className="text-xs font-semibold text-neutral-900 dark:text-white">
                       Google Drive & Docs
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-neutral-500 font-medium">
-                    Managed by automation
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+                    Géré par n8n
                   </span>
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Génération automatisée des documents Google Docs avec permissions privées par défaut.
+                  La création des Google Docs et l'export DOCX sont exécutés directement par le workflow d'automatisation n8n sans dépendance OAuth côté client.
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Extension Pairing Code Card */}
+          {/* Extension Pairing Code Card (Generated strictly on demand) */}
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-xs font-semibold text-neutral-900 dark:text-white">
-                  Code de jumelage Chrome Extension
+                  Génération du code de jumelage Chrome
                 </h3>
                 <p className="text-[11px] text-neutral-400 mt-0.5">
-                  Code temporaire à usage unique (10 min) validé côté serveur pour autoriser l'extension.
+                  Code à usage unique valable 10 minutes pour associer votre extension Chrome au serveur.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={fetchNewPairingCode}
                 disabled={isGeneratingCode}
-                className="text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 flex items-center gap-1 disabled:opacity-50"
+                className="px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 disabled:opacity-50 transition-colors"
               >
                 <RefreshCw className={`w-3 h-3 ${isGeneratingCode ? 'animate-spin' : ''}`} />
-                <span>Générer un nouveau code</span>
+                <span>{pairingCode ? 'Régénérer' : 'Générer un code'}</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
-              <input
-                readOnly
-                type="text"
-                placeholder="Génération..."
-                value={pairingCode}
-                className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 font-mono text-neutral-900 dark:text-white font-bold tracking-wider focus:outline-hidden"
-              />
-              <button
-                onClick={copyToken}
-                disabled={!pairingCode}
-                className="px-3.5 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-50"
-              >
-                {copiedToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedToken ? 'Copié' : 'Copier'}</span>
-              </button>
-            </div>
-            {codeExpiry && (
-              <p className="text-[10px] text-neutral-400 font-mono">
-                Expire à : {new Date(codeExpiry).toLocaleTimeString()}
+            {generateError && (
+              <p className="text-xs text-rose-600 dark:text-rose-400">
+                {generateError}
+              </p>
+            )}
+
+            {pairingCode ? (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    type="text"
+                    value={pairingCode}
+                    className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 font-mono text-neutral-900 dark:text-white font-bold tracking-widest focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={copyToken}
+                    className="px-3.5 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1.5 shrink-0 transition-colors"
+                  >
+                    {copiedToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedToken ? 'Copié' : 'Copier'}</span>
+                  </button>
+                </div>
+                {codeExpiry && (
+                  <p className="text-[10px] text-neutral-400 font-mono">
+                    Expire à : {new Date(codeExpiry).toLocaleTimeString()}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-neutral-500 italic">
+                Aucun code actif. Cliquez sur "Générer un code" lorsque vous souhaitez associer un nouveau navigateur.
               </p>
             )}
           </div>
 
-          {/* Reset Demo Data Card */}
-          <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex items-center justify-between gap-4">
-            <div className="text-xs">
-              <p className="font-semibold text-neutral-900 dark:text-white">
-                Données de démonstration
-              </p>
-              <p className="text-neutral-500">
-                Réinitialisez les 6 réunions de test (CODIR, CASEM, Recette SAP, etc.) avec leurs statuts d'origine.
-              </p>
+          {/* Reset Demo Data Card - STRICTLY visible only in demo mode */}
+          {isDemoMode && (
+            <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex items-center justify-between gap-4">
+              <div className="text-xs">
+                <p className="font-semibold text-neutral-900 dark:text-white">
+                  Données de démonstration
+                </p>
+                <p className="text-neutral-500">
+                  Réinitialise les réunions de démonstration locales.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm('Réinitialiser les réunions de démonstration ?')) {
+                    onResetData();
+                  }
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-lg transition-colors shrink-0"
+              >
+                Réinitialiser les fixtures
+              </button>
             </div>
-            <button
-              onClick={() => {
-                if (confirm('Réinitialiser toutes les données de test aux valeurs par défaut ?')) {
-                  onResetData();
-                }
-              }}
-              className="px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-lg transition-colors shrink-0"
-            >
-              Réinitialiser les fixtures
-            </button>
-          </div>
+          )}
         </div>
       )}
     </div>

@@ -13,9 +13,11 @@ import { UploadMeetingModal } from './components/modals/UploadMeetingModal';
 import { RecordMeetingModal } from './components/modals/RecordMeetingModal';
 import { GoogleDocPreviewModal } from './components/modals/GoogleDocPreviewModal';
 import { ShareMeetingModal } from './components/modals/ShareMeetingModal';
-import { meetingRepository } from './services/nocodb-adapter';
+import { meetingRepository } from './services/meeting-repository';
 import { Meeting } from './types/meeting';
 import { UPCOMING_MEETINGS } from './services/demo-data';
+
+const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<NavigationTab>('home');
@@ -117,21 +119,19 @@ export default function App() {
     if (selectedMeeting) return selectedMeeting.title;
     switch (currentTab) {
       case 'home':
-        return 'Home';
+        return 'Accueil';
       case 'meetings':
-        return 'Meetings';
+        return 'Réunions';
       case 'actions':
-        return 'My Actions';
+        return 'Mes actions';
       case 'documents':
         return 'Documents';
       case 'extension':
-        return 'Chrome Extension';
-      case 'integrations':
-        return 'Integrations';
+        return 'Extension Chrome';
       case 'settings':
-        return 'Settings';
+        return 'Paramètres';
       default:
-        return 'Reunitool';
+        return 'REUNItool';
     }
   };
 
@@ -176,7 +176,7 @@ export default function App() {
               {currentTab === 'home' && (
                 <DashboardView
                   meetings={meetings}
-                  upcomingMeetings={UPCOMING_MEETINGS}
+                  upcomingMeetings={isDemoMode ? UPCOMING_MEETINGS : []}
                   onSelectMeeting={handleSelectMeeting}
                   onStartRecord={() => setIsRecordOpen(true)}
                   onOpenUpload={() => setIsUploadOpen(true)}
@@ -221,7 +221,7 @@ export default function App() {
                 />
               )}
 
-              {(currentTab === 'settings' || currentTab === 'integrations') && (
+              {currentTab === 'settings' && (
                 <SettingsView
                   onResetData={handleResetData}
                   onNavigateToExtension={() => setCurrentTab('extension')}
