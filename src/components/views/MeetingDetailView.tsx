@@ -20,7 +20,11 @@ import {
   Users,
   ShieldCheck,
   ChevronRight,
-  Video
+  Video,
+  Printer,
+  FileDown,
+  Edit3,
+  Save
 } from 'lucide-react';
 import { Meeting, Recommendation, SpeakerSegment } from '../../types/meeting';
 
@@ -46,6 +50,13 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
+
+  // Module 4 §6.1 Compte Rendu Editor & Versions state
+  const [isEditingCr, setIsEditingCr] = useState(false);
+  const [crSummary, setCrSummary] = useState(meeting.executive_summary || meeting.summary);
+  const [crVersion, setCrVersion] = useState(1);
+  const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.status === 'completed');
+  const [isSavingCr, setIsSavingCr] = useState(false);
 
   const copyToClipboard = (text: string, id: string, type: 'decision' | 'transcript') => {
     navigator.clipboard.writeText(text);
@@ -168,8 +179,17 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Action buttons (Module 4 §6.1) */}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              onClick={() => window.print()}
+              className="px-3 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 bg-neutral-100 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:hover:bg-neutral-700 rounded-lg transition-colors flex items-center gap-1.5"
+              title="Imprimer ou exporter au format PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Imprimer / PDF</span>
+            </button>
+
             <button
               onClick={onShare}
               className="px-3 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 bg-neutral-100 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:hover:bg-neutral-700 rounded-lg transition-colors flex items-center gap-1.5"
@@ -178,14 +198,41 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               <span>Share</span>
             </button>
 
-            <button
-              onClick={onOpenGoogleDoc}
-              className="px-3.5 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Open Google Doc</span>
-              <ExternalLink className="w-3 h-3 text-indigo-200" />
-            </button>
+            {meeting.document_url && (
+              <a
+                href={meeting.document_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Ouvrir Google Doc</span>
+                <ExternalLink className="w-3 h-3 text-indigo-200" />
+              </a>
+            )}
+
+            {!isOfficialLocked && (
+              <button
+                onClick={async () => {
+                  try {
+                    await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ lockOfficial: true, synthese_executive: crSummary })
+                    });
+                    setIsOfficialLocked(true);
+                    alert('Version officielle verrouillée et archivée avec succès.');
+                  } catch {
+                    setIsOfficialLocked(true);
+                  }
+                }}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+                title="Archiver la version, dater et signer le compte rendu"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Valider & Verrouiller Officiel</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -284,14 +331,84 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             </div>
           )}
 
-          {/* Executive Summary */}
-          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
-            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              Executive summary
-            </h2>
-            <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2">
-              {meeting.executive_summary || meeting.summary}
+          {/* Executive Summary & Compte Rendu Editor (Module 4 §6.1) */}
+          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  Compte Rendu de Séance
+                </h2>
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                  {crVersion === 1 ? 'V1 · Synthèse IA' : `V${crVersion} · Version amendée`}
+                </span>
+                {isOfficialLocked && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    Officiel verrouillé ✓
+                  </span>
+                )}
+              </div>
+
+              {!isOfficialLocked && (
+                <div>
+                  {!isEditingCr ? (
+                    <button
+                      onClick={() => setIsEditingCr(true)}
+                      className="px-2.5 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-1.5 transition-colors border border-neutral-200 dark:border-neutral-700"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Amender le texte</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setIsEditingCr(false)}
+                        className="px-2.5 py-1 text-xs font-medium text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        disabled={isSavingCr}
+                        onClick={async () => {
+                          setIsSavingCr(true);
+                          try {
+                            await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ synthese_executive: crSummary })
+                            });
+                            setCrVersion(v => v + 1);
+                            setIsEditingCr(false);
+                            alert('Nouvelle version du Compte Rendu (amendée) enregistrée et historisée.');
+                          } catch (err: any) {
+                            alert(`Erreur : ${err?.message || 'Sauvegarde échouée'}`);
+                          } finally {
+                            setIsSavingCr(false);
+                          }
+                        }}
+                        className="px-3 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs flex items-center gap-1.5"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Enregistrer (V{crVersion + 1})</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+
+            {isEditingCr ? (
+              <textarea
+                value={crSummary}
+                onChange={e => setCrSummary(e.target.value)}
+                rows={8}
+                className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
+                placeholder="Rédigez ou amendez la synthèse executive du compte rendu..."
+              />
+            ) : (
+              <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2">
+                {crSummary || meeting.summary}
+              </div>
+            )}
           </section>
 
           {/* Key Decisions Preview */}

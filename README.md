@@ -1,164 +1,182 @@
-# Reunitool — Meeting Intelligence Platform & Chrome Capture Extension
+# REUNItool v2.5 — Plateforme Sécurisée d'Intelligence de Réunions
 
-> **Philosophie V1 :** *"Capture → n8n traite → Reunitool présente"*
+> **Référence Technique :** Aligné sur le *Cahier des Charges REUNItool v2.5 (Octobre 2026)*  
+> **Philosophie cible :** *"Capture Hybride (Audio / Vidéo / Magnétophone Web) → Orchestration n8n → Base Souveraine PostgreSQL RLS → Restitution & Kanban"*
 
-Reunitool est une plateforme SaaS B2B accompagnée d'une extension Chrome Manifest V3 permettant d'enregistrer des réunions (Google Meet, Zoom Web, Teams Web), d'acheminer automatiquement le flux audio chiffré vers un workflow **n8n existant**, et de consulter la transcription, la synthèse exécutive, les décisions actées, les recommandations et le compte rendu Google Docs directement dans une interface épurée.
+REUNItool est une solution d'intelligence de séances conçue pour les cabinets ministériels, directions générales et organisations exigeantes. Elle permet la captation de réunions (physiques via Web Magnétophone ou distancielles via Extension Chrome Dual-Stream), le traitement IA par un pipeline n8n souverain, et la gestion des comptes rendus officiels avec traçabilité multi-tenant et tableau Kanban interactif.
 
 ---
 
-## 1. Architecture
+## 1. Architecture Globale (v2.5)
 
 ```text
-┌─────────────────┐       ┌───────────────────────┐       ┌─────────────────┐
-│ Chrome Extension│ ───►  │ Reunitool Web Proxy   │ ───►  │ Workflow n8n    │
-│ (tabCapture/V3) │       │ (/api/meetings/process│       │ (Whisper, IA,   │
-└─────────────────┘       └───────────────────────┘       │ Google Docs)    │
-                                      ▲                   └────────┬────────┘
-                                      │                            │
-                                      │                            ▼
-┌─────────────────┐       ┌──────────┴────────────┐       ┌─────────────────┐
-│ Reunitool Web   │ ◄───► │ NocoDB Read Proxy     │ ◄──── │ Base NocoDB     │
-│ Dashboard App   │       │ (/api/meetings)       │       │ (m_meetings)    │
-└─────────────────┘       └───────────────────────┘       └─────────────────┘
+       ┌────────────────────────┐         ┌────────────────────────┐
+       │   Web Magnétophone     │         │   Extension Chrome     │
+       │  (Oscilloscope Audio   │         │ (Dual-Stream Tab + Mic │
+       │   + Notes Photos)      │         │   Audio / Audio+Vidéo) │
+       └───────────┬────────────┘         └───────────┬────────────┘
+                   │                                  │
+                   └────────────────┬─────────────────┘
+                                    │ POST multipart/form-data
+                                    ▼
+       ┌───────────────────────────────────────────────────────────┐
+       │                 REUNItool Backend API (:3001)             │
+       │   - Ingestion sécurisée & validation binaire des flux     │
+       │   - Génération UUID session_id                            │
+       │   - PostgreSQL 17/18 avec Row Level Security (RLS)        │
+       │   - Confidentialité stricte DirCab / SuperAdmin           │
+       └────────────────────────────┬──────────────────────────────┘
+                                    │ POST multipart (Bearer Secret)
+                                    ▼
+       ┌───────────────────────────────────────────────────────────┐
+       │                    Pipeline n8n                           │
+       │   - Extraction audio FFmpeg si vidéo (MP3 64k / 16kHz)    │
+       │   - Transcription audio Whisper                           │
+       │   - Analyse & Synthèse exécutive par LLM                  │
+       │   - Analyse Vision des notes de séance manuscrites        │
+       │   - Génération documentaire (Google Docs & DOCX)          │
+       └────────────────────────────┬──────────────────────────────┘
+                                    │ POST callback (X-Webhook-Secret)
+                                    ▼
+       ┌───────────────────────────────────────────────────────────┐
+       │                 REUNItool Callback Endpoint               │
+       │                  (/api/v1/n8n/callback)                   │
+       │   - Mise à jour atomique et idempotente                   │
+       │   - Enregistrement Compte Rendu (V1 IA)                   │
+       │   - Peuplement des Tâches Kanban (P1 à P4)                │
+       └────────────────────────────┬──────────────────────────────┘
+                                    │
+                                    ▼
+       ┌───────────────────────────────────────────────────────────┐
+       │               Frontend Dashboard REUNItool                │
+       │   - Éditeur de Compte Rendu & Amendements (V2+)           │
+       │   - Validation officielle & Export / Impression PDF       │
+       │   - Tableau Kanban interactif (À faire, En cours, Fait)   │
+       │   - Thèmes Clair / Sombre                                 │
+       └───────────────────────────────────────────────────────────┘
 ```
-
-**Sécurité Absolue :**
-- Aucun token NocoDB, secret n8n ou clé d'API n'est présent dans le bundle JavaScript client ou le manifest Chrome.
-- Tous les flux transitent par les routes serveur `/api/*` configurées via variables d'environnement.
 
 ---
 
-## 2. Démarrage de l'Application Web
+## 2. Nouveautés Majeures de la v2.5
+
+1. **Base de données souveraine PostgreSQL avec Row Level Security (RLS) :**
+   - Remplacement de NocoDB par PostgreSQL en tant que **source de vérité canonique**.
+   - Isolation stricte multi-tenant par organisation (`app.current_org_id`, `app.current_user_id`, `app.current_role`).
+   - Verrouillage cryptographique des réunions confidentielles (`is_confidentiel = TRUE`), accessibles exclusivement au `directeur_cabinet` et au `super_admin`.
+   - Mode fallback in-memory automatique sans interruption de service si PostgreSQL n'est pas configuré.
+
+2. **Web Magnétophone Intégré (Module 1) :**
+   - Enregistrement direct dans le navigateur via l'API Web Audio.
+   - Oscilloscope dynamique temps-réel via `AnalyserNode`.
+   - Pause / Reprise et sauvegarde sécurisée des segments toutes les 30s en IndexedDB (anti-crash).
+   - Ajout de notes manuscrites sous forme de photos (glisser-déposer, aperçu, rotation 90°, suppression).
+
+3. **Extension Chrome Dual-Stream Audio (Module 2) :**
+   - Capture simultanée de l'audio de la réunion distante (`chrome.tabCapture`) et du micro de l'utilisateur (`navigator.mediaDevices.getUserMedia`).
+   - Mixage Web Audio sans écho (le micro n'est pas renvoyé dans les haut-parleurs).
+   - Choix du mode : **Audio seul** (défaut, ultra-léger) ou **Audio + Vidéo** (plafonnée à 15 min max en MVP).
+   - Validation des permissions du microphone avant démarrage de séance.
+
+4. **Contrat n8n Bidirectionnel Sécurisé (Module 3) :**
+   - Intake sécurisé `POST /webhook/reunitool-meeting` avec authentification Bearer.
+   - Callback sécurisé `POST /api/v1/n8n/callback` avec en-tête `X-Webhook-Secret`.
+   - Transaction atomique et idempotente (`ON CONFLICT (reunion_id) DO UPDATE`).
+
+5. **Restitution & Pilotage Cabinet (Module 4) :**
+   - Éditeur de Compte Rendu permettant les amendements manuels avec incrémentation de version (`V1 · Synthèse IA` → `V2+ · Version amendée`).
+   - Bouton de validation officielle verrouillant la version finale.
+   - Tableau Kanban interactif avec 3 colonnes (`À FAIRE`, `EN COURS`, `TERMINÉ`), priorités ministérielles (`P1-Critique`, `P2-Haute`, `P3-Moyenne`, `P4-Basse`), et mise en évidence des retards.
+
+---
+
+## 3. Démarrage Rapide
 
 ### Prérequis
 - Node.js 18+
-- npm ou pnpm
+- Docker & Docker Compose (pour PostgreSQL local)
+- Navigateur Google Chrome (pour l'extension)
 
-### Installation
+### 1. Cloner et installer les dépendances
 ```bash
+git clone https://github.com/Louiscarlos2508/reunitoolv2.git
+cd reunitoolv2
 npm install
 ```
 
-### Lancement en développement
+### 2. Démarrer PostgreSQL (Optionnel mais recommandé)
 ```bash
-npm run dev
+docker compose up -d postgres
 ```
-L'application est accessible sur `http://localhost:3000`.
+Les migrations SQL (`db/migrations/`) et le jeu de données initial (`db/seed.sql`) s'exécutent automatiquement au premier lancement.
 
-### Build de production
-```bash
-npm run build
-npm start
-```
-
----
-
-## 3. Configuration des Variables d'Environnement (.env)
-
-Copiez le fichier d'exemple :
+### 3. Configurer l'environnement
+Copiez `.env.example` vers `.env` et adaptez les variables :
 ```bash
 cp .env.example .env
 ```
 
-Renseignez vos accès :
+Variables principales :
 ```env
-# URL de votre webhook n8n de capture
-N8N_MEETING_WEBHOOK_URL=https://n8n.votredomaine.com/webhook/reunitool-meeting
-
-# Secret d'authentification Bearer transmis à n8n
-N8N_WEBHOOK_SECRET=votre_secret_webhook_n8n
-
-# URL de lecture NocoDB
-NOCODB_API_URL=https://nocodb.votredomaine.com/api/v2/tables/m_meetings/records
-
-# Token API NocoDB (côté serveur uniquement)
-NOCODB_API_TOKEN=votre_token_nocodb_ici
-
-# URL publique de l'application
-PUBLIC_APP_URL=https://reunitool.votredomaine.com
+PORT=3001
+PUBLIC_APP_URL=http://localhost:5173
+DATABASE_URL=postgresql://reunitool:reunitool_secret_dev@localhost:5432/reunitool_db
+N8N_MEETING_WEBHOOK_URL=http://localhost:5678/webhook/reunitool-meeting
+N8N_WEBHOOK_SECRET=votre_secret_n8n
+N8N_CALLBACK_SECRET=super_secret_callback_token_2026
 ```
+
+### 4. Lancer les services en local
+
+Dans deux terminaux distincts :
+
+```bash
+# Terminal 1 : Backend Express API
+npm run server
+
+# Terminal 2 : Frontend Vite (React)
+npm run dev
+```
+
+L'application est disponible sur `http://localhost:5173` et l'API sur `http://localhost:3001`.
 
 ---
 
-## 4. Extension Chrome Manifest V3 (`/chrome-extension`)
+## 4. Extension Chrome Manifest V3
 
-L'extension Chrome est autonome et compatible avec Google Chrome Manifest V3.
+### Compiler l'extension
+```bash
+npm run build:extension
+```
+Cette commande compile le TypeScript (`offscreen/`, `popup/`, `background/`) directement dans `/chrome-extension/dist/`.
 
-### Caractéristiques
-- **Permissions minimales :** `tabCapture`, `activeTab`, `storage`, `offscreen`.
-- **Consentement explicite :** Aucun enregistrement automatique non désiré.
-- **Préservation de l'écoute :** Réachemine le flux capturé vers `AudioContext.destination` pour que l'utilisateur entende normalement la réunion pendant la capture.
-- **Format léger :** Capture audio `audio/webm;codecs=opus` à 64 kbps (sans vidéo pour respecter la vie privée et économiser 90% de bande passante).
-- **Persistance :** Stockage des segments en IndexedDB (`recording-store.ts`) pour parer aux fermetures accidentelles du popup.
-
-### Installation dans Chrome
-1. Ouvrez Google Chrome et accédez à `chrome://extensions/`.
+### Charger dans Chrome
+1. Rendez-vous sur `chrome://extensions/`.
 2. Activez le **Mode développeur** (en haut à droite).
 3. Cliquez sur **Charger l'extension non empaquetée** (*Load unpacked*).
-4. Sélectionnez le dossier `/chrome-extension`.
-5. Épinglez l'icône Reunitool dans votre barre d'outils.
-
-### Test sur Google Meet
-1. Rejoignez une réunion sur `https://meet.google.com/`.
-2. L'icône Reunitool affiche un badge de détection.
-3. Cliquez sur l'extension, puis sur **Start recording**.
-4. Discutez normalement : le flux audio de l'onglet est capturé.
-5. Cliquez sur **Stop recording** : l'audio est téléversé vers Reunitool et n8n.
-6. Retrouvez votre synthèse et Google Doc dans le dashboard !
+4. Sélectionnez le dossier racine `/chrome-extension`.
 
 ---
 
-## 5. Contrat d'Interface Webhook n8n
+## 5. Exécution des Tests Automatisés
 
-### Événement Enregistrement Audio
-```json
-POST /api/meetings/process
-Content-Type: multipart/form-data
+Le projet comprend une suite complète de tests sans dépendances externes :
 
-event: "meeting.recording.ready"
-source: "reunitool" | "chrome_extension"
-platform: "google_meet" | "zoom" | "teams" | "uploaded_audio"
-meeting_id: "meet-xyz"
-title: "CODIR Hebdomadaire"
-organizer_email: "carlossimpore47@gmail.com"
-started_at: "2026-10-05T09:00:00Z"
-ended_at: "2026-10-05T09:45:00Z"
-recording: [Fichier binaire audio/webm opus]
+```bash
+npm test
 ```
 
-### Événement Transcription Brute
-```json
-POST /api/meetings/process
-Content-Type: application/json
-
-{
-  "event": "meeting.transcript.ready",
-  "source": "reunitool",
-  "platform": "google_meet",
-  "meeting_id": "meet-xyz",
-  "title": "Atelier technique",
-  "transcription": "[00:01:00] Carlos: ..."
-}
-```
+Vérifications couvertes :
+- Validation binaire MIME et signatures WebM audio/vidéo (`media-mime.test.ts`).
+- Proxy multipart, création de séance et isolation (`multipart-proxy.test.ts`).
+- Contrat de callback n8n, validation de secret et idempotence (`n8n-callback.test.ts`).
+- Cycle de vie des amendements du Compte Rendu (V1 → V2+) et verrouillage officiel.
+- Déplacement des tâches Kanban et synchronisation API.
+- Mapping des flux sans invention de métadonnées.
 
 ---
 
-## 6. Mappage des Données NocoDB
+## 6. Documentation Complémentaire
 
-Le modèle Reunitool unifie les colonnes NocoDB existantes :
-
-| Champ NocoDB | Propriété Reunitool | Description |
-|---|---|---|
-| `Titre` | `title` | Nom de la séance |
-| `Date_Seance` | `date` | Date de tenue |
-| `Canal` | `channel` | Direction / Squad |
-| `Plateforme` | `platform` | Meet, Zoom, Teams, Upload |
-| `External_Meeting_Id` | `external_meeting_id` | Identifiant de corrélation externe |
-| `Participants` | `participants` | Liste nominative des participants |
-| `Synthese` | `summary` / `executive_summary` | Synthèse rédigée par n8n |
-| `Decisions` | `decisions` | Tableau thématique des décisions |
-| `recommandations` | `recommendations` | Actions avec responsables et échéances |
-| `Amendements` | `amendments` | Registre des amendements (CASEM) |
-| `statut` | `status` | `uploading`, `analyzing`, `completed`, `failed` |
-| `lien_docs` | `document_url` | Lien Google Docs modifiable |
-| `Is_Confidentiel` | `confidential` | Restriction d'accès |
+- [Guide d'intégration n8n v2.5](docs/n8n-v2.5-integration.md) : contrats d'API, extraction FFmpeg et exemples de charges utiles.
+- [Migrations & Schéma SQL](db/migrations/) : DDL complet et politiques PostgreSQL Row Level Security.

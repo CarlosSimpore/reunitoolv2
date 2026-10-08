@@ -369,12 +369,43 @@
       <p style="font-size: 11px; color: #64748B;">Ne fermez pas l'onglet avant la fin de l'upload.</p>
     </div>
 
+    <!-- State: FAILED (RETRY SUPPORT) -->
+    <div id="state-failed" class="hidden" style="text-align: center; padding: 20px 0;">
+      <div style="font-size: 32px; color: #EF4444; margin-bottom: 8px;">✕</div>
+      <h3 style="font-size: 14px; margin-bottom: 4px; color: #DC2626;">Upload failed</h3>
+      <p id="failed-error-msg" style="font-size: 11px; color: #64748B; margin-bottom: 16px;">Échec de transmission vers le serveur Reunitool.</p>
+      <button id="btn-retry" class="btn-record" style="margin-bottom: 8px;">Réessayer l'envoi (Retry)</button>
+      <button id="btn-cancel-retry" class="btn-link">Ignorer et revenir à l'accueil</button>
+    </div>
+
     <!-- State: DONE -->
     <div id="state-done" class="hidden" style="text-align: center; padding: 20px 0;">
       <div style="font-size: 32px; color: #10B981; margin-bottom: 8px;">✓</div>
       <h3 style="font-size: 14px; margin-bottom: 4px;">Meeting sent to Reunitool</h3>
       <p style="font-size: 11px; color: #64748B; margin-bottom: 20px;">Le pipeline traite la transcription et la synthèse.</p>
       <button id="btn-view-meeting" class="btn-record">Open meeting</button>
+    </div>
+
+    <!-- Connection & Pairing Settings (Collapsible) -->
+    <div style="margin-top: 14px; border-top: 1px solid #E2E8F0; padding-top: 10px;">
+      <div id="toggle-settings" style="display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-size: 11px; color: #64748B; font-weight: 600;">
+        <span>Paramètres de connexion</span>
+        <span id="settings-chevron">▼</span>
+      </div>
+      <div id="settings-panel" class="hidden" style="margin-top: 8px;">
+        <div style="margin-bottom: 8px;">
+          <label style="font-size: 10px; color: #64748B; display: block; margin-bottom: 2px;">Serveur Reunitool (API URL)</label>
+          <input type="text" id="input-api-url" placeholder="http://localhost:3001" style="width: 100%; font-size: 11px; padding: 5px 8px; border: 1px solid #CBD5E1; border-radius: 6px; box-sizing: border-box;">
+        </div>
+        <div style="margin-bottom: 8px;">
+          <label style="font-size: 10px; color: #64748B; display: block; margin-bottom: 2px;">Code d'appairage</label>
+          <div style="display: flex; gap: 6px;">
+            <input type="text" id="input-pairing-code" placeholder="Ex: 839201" style="flex: 1; font-size: 11px; padding: 5px 8px; border: 1px solid #CBD5E1; border-radius: 6px; box-sizing: border-box;">
+            <button id="btn-pair" style="padding: 5px 10px; background: #4F46E5; color: white; border: none; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;">Jumeler</button>
+          </div>
+        </div>
+        <div id="pairing-status" style="font-size: 10px; color: #64748B;">Vérification statut...</div>
+      </div>
     </div>
   </div>
 

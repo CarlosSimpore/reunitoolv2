@@ -47,8 +47,9 @@ export async function listNocoDbRecords(
   return { records: data.list, pageInfo: data.pageInfo || {} };
 }
 
-/** Finds a record by NocoDB numeric Id, or by `session_id` (= Reunitool meeting_id written by n8n). */
+/** Finds a record by NocoDB numeric Id, External_Meeting_Id, or session_id. */
 export async function findNocoDbRecord(config: ServerConfig, id: string): Promise<NocoDbRawRecord | null> {
+  // 1. Numeric ID lookup
   if (/^\d+$/.test(id)) {
     const response = await nocoFetch(config, `${config.nocodbApiUrl}/${id}`);
     if (response.ok) {
@@ -59,16 +60,29 @@ export async function findNocoDbRecord(config: ServerConfig, id: string): Promis
     }
   }
 
-  const url = new URL(config.nocodbApiUrl!);
-  url.searchParams.set('where', `(session_id,eq,${id})`);
-  url.searchParams.set('limit', '1');
-  const response = await nocoFetch(config, url.toString());
-  if (!response.ok) {
-    throw new HttpError(502, 'NOCODB_UNAVAILABLE', `NocoDB answered HTTP ${response.status}.`, { upstream_status: response.status });
+  // 2. Correlation lookup via External_Meeting_Id / external_meeting_id
+  const urlExt = new URL(config.nocodbApiUrl!);
+  urlExt.searchParams.set('where', `(External_Meeting_Id,eq,${id})~or(external_meeting_id,eq,${id})`);
+  urlExt.searchParams.set('limit', '1');
+  const resExt = await nocoFetch(config, urlExt.toString());
+  if (resExt.ok) {
+    const dataExt = await readJson(resExt);
+    if (dataExt && Array.isArray(dataExt.list) && dataExt.list.length > 0) {
+      return dataExt.list[0];
+    }
   }
-  const data = await readJson(response);
-  if (!data || !Array.isArray(data.list)) {
-    throw new HttpError(502, 'NOCODB_BAD_RESPONSE', 'NocoDB response has no "list" array.');
+
+  // 3. Document session_id lookup
+  const urlSession = new URL(config.nocodbApiUrl!);
+  urlSession.searchParams.set('where', `(session_id,eq,${id})`);
+  urlSession.searchParams.set('limit', '1');
+  const resSession = await nocoFetch(config, urlSession.toString());
+  if (resSession.ok) {
+    const dataSession = await readJson(resSession);
+    if (dataSession && Array.isArray(dataSession.list) && dataSession.list.length > 0) {
+      return dataSession.list[0];
+    }
   }
-  return data.list[0] || null;
+
+  return null;
 }

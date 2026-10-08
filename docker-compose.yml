@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: reunitool-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reunitool
+      POSTGRES_PASSWORD: reunitool_secret_password
+      POSTGRES_DB: reunitool_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./db/migrations/002_rls_policies.sql:/docker-entrypoint-initdb.d/02_rls.sql
+      - ./db/migrations/003_indexes.sql:/docker-entrypoint-initdb.d/03_indexes.sql
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/04_seed.sql
+
+volumes:
+  pgdata:

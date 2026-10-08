@@ -189,7 +189,7 @@ export function mapNocoDbRecordToMeeting(record: NocoDbRawRecord): Meeting {
   return {
     id: str(pick(record, 'Id', 'id')) || str(record.session_id) || '',
     session_id: str(pick(record, 'session_id', 'Session_Id')),
-    external_meeting_id: str(pick(record, 'external_meeting_id', 'External_Meeting_Id', 'external_id')),
+    external_meeting_id: str(pick(record, 'External_Meeting_Id', 'external_meeting_id', 'external_id', 'Tldv_Meeting_Id', 'tldv_meeting_id')),
     title: str(pick(record, 'Titre', 'title', 'Title')) || 'Untitled meeting',
     date: str(record.Date_Seance) || createdAt.slice(0, 10),
     channel: str(record.Canal),

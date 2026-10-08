@@ -46,6 +46,11 @@ export class JobStore {
     this.file.write({ jobs });
   }
 
+  delete(meetingId: string): void {
+    const jobs = this.list().filter(j => j.meeting_id !== meetingId);
+    this.file.write({ jobs });
+  }
+
   removeMany(meetingIds: Set<string>): void {
     if (!meetingIds.size) return;
     this.file.write({ jobs: this.list().filter(j => !meetingIds.has(j.meeting_id)) });

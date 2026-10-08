@@ -22,7 +22,9 @@
     "https://meet.google.com/*",
     "https://*.zoom.us/*",
     "https://teams.microsoft.com/*",
-    "https://teams.cloud.microsoft/*"
+    "https://teams.cloud.microsoft/*",
+    "http://localhost:3001/*",
+    "http://127.0.0.1:3001/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js"

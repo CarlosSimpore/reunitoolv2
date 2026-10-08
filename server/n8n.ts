@@ -22,14 +22,18 @@ export interface ForwardFile {
 }
 
 /**
- * Forwards a meeting to the n8n webhook as a real multipart/form-data request.
- * The binary is streamed from disk (fs.openAsBlob) - never loaded fully in RAM, never base64.
- * The webhook secret is added here, server-side only.
+ * Forwards meeting payload to n8n intake webhook as multipart/form-data.
+ * Adheres to REUNItool v2.5 specifications (§5.1):
+ * - media_file (binary)
+ * - audio_file (backward compatibility alias for audio)
+ * - photo_note_0, photo_note_1... (photo notes attachments)
+ * - Authorization: Bearer <N8N_WEBHOOK_SECRET>
  */
 export async function forwardToN8n(
   config: ServerConfig,
   fields: Record<string, string | undefined>,
-  file?: ForwardFile
+  mediaFile?: ForwardFile,
+  photoFiles: ForwardFile[] = []
 ): Promise<{ status: number }> {
   if (!config.n8nWebhookUrl) {
     throw new HttpError(503, 'N8N_NOT_CONFIGURED', 'The n8n webhook is not configured on the server (N8N_MEETING_WEBHOOK_URL).');
@@ -39,13 +43,26 @@ export async function forwardToN8n(
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) form.append(key, value);
   }
-  if (file) {
-    const blob = await fs.openAsBlob(file.path, { type: file.mimeType });
-    form.append('file', blob, file.filename);
+
+  if (mediaFile) {
+    const blob = await fs.openAsBlob(mediaFile.path, { type: mediaFile.mimeType });
+    form.append('media_file', blob, mediaFile.filename);
+    form.append('file', blob, mediaFile.filename);
+    if (!mediaFile.mimeType.startsWith('video/')) {
+      form.append('audio_file', blob, mediaFile.filename);
+    }
+  }
+
+  for (let i = 0; i < photoFiles.length; i++) {
+    const photo = photoFiles[i];
+    const photoBlob = await fs.openAsBlob(photo.path, { type: photo.mimeType });
+    form.append(`photo_note_${i}`, photoBlob, photo.filename);
   }
 
   const headers: Record<string, string> = {};
-  if (config.n8nWebhookSecret) headers.Authorization = `Bearer ${config.n8nWebhookSecret}`;
+  if (config.n8nWebhookSecret) {
+    headers.Authorization = `Bearer ${config.n8nWebhookSecret}`;
+  }
 
   let response: Response;
   try {
@@ -63,7 +80,7 @@ export async function forwardToN8n(
     throw new HttpError(502, 'N8N_UNAVAILABLE', 'n8n is unreachable.');
   }
 
-  // Drain the body so the connection can be reused; content is not trusted/used.
+  // Drain response body so connection can be reused
   await response.arrayBuffer().catch(() => undefined);
 
   if (!response.ok) {
