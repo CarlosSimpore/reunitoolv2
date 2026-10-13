@@ -8,32 +8,27 @@ import {
   captureModeForMime
 } from '../server/media';
 
-test('Media MIME - validates allowed audio and video MIME types', () => {
-  // Allowed
+test('Media MIME - validates allowed audio MIME types', () => {
+  // Allowed Audio
   assert.equal(isAllowedMime('audio/webm;codecs=opus'), true);
   assert.equal(isAllowedMime('audio/webm'), true);
-  assert.equal(isAllowedMime('video/webm;codecs=vp9,opus'), true);
-  assert.equal(isAllowedMime('video/webm;codecs=vp8,opus'), true);
-  assert.equal(isAllowedMime('video/webm'), true);
   assert.equal(isAllowedMime('audio/mp4'), true);
   assert.equal(isAllowedMime('audio/mpeg'), true);
   assert.equal(isAllowedMime('audio/ogg'), true);
 
-  // Rejected
+  // Rejected non-audio formats
   assert.equal(isAllowedMime('application/pdf'), false);
   assert.equal(isAllowedMime('image/png'), false);
   assert.equal(isAllowedMime('text/plain'), false);
   assert.equal(isAllowedMime(''), false);
 });
 
-test('Media MIME - normalizes and derives capture mode', () => {
+test('Media MIME - normalizes and derives audio capture mode', () => {
   assert.equal(normalizeMime('audio/webm;codecs=opus'), 'audio/webm');
-  assert.equal(normalizeMime('video/webm;codecs=vp9,opus'), 'video/webm');
   assert.equal(normalizeMime('audio/x-m4a'), 'audio/mp4');
 
   assert.equal(captureModeForMime('audio/webm'), 'audio');
-  assert.equal(captureModeForMime('video/webm'), 'video');
-  assert.equal(captureModeForMime('video/mp4'), 'video');
+  assert.equal(captureModeForMime('audio/mp4'), 'audio');
 });
 
 test('Media MIME - sniffs WebM container magic bytes correctly', () => {
@@ -41,7 +36,6 @@ test('Media MIME - sniffs WebM container magic bytes correctly', () => {
   const webmHeader = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x00]);
   assert.equal(sniffContainer(webmHeader), 'webm');
   assert.equal(containerMatchesMime('webm', 'audio/webm'), true);
-  assert.equal(containerMatchesMime('webm', 'video/webm'), true);
   assert.equal(containerMatchesMime('webm', 'audio/mpeg'), false);
 
   // Ogg magic bytes: 'OggS'
@@ -49,4 +43,3 @@ test('Media MIME - sniffs WebM container magic bytes correctly', () => {
   assert.equal(sniffContainer(oggHeader), 'ogg');
   assert.equal(containerMatchesMime('ogg', 'audio/ogg'), true);
 });
-

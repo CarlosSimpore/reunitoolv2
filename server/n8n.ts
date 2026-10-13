@@ -5,9 +5,7 @@ export type IntegrationErrorCode =
   | 'N8N_NOT_CONFIGURED'
   | 'N8N_UNAVAILABLE'
   | 'N8N_TIMEOUT'
-  | 'N8N_REJECTED'
-  | 'NOCODB_UNAVAILABLE'
-  | 'NOCODB_BAD_RESPONSE';
+  | 'N8N_REJECTED';
 
 export class HttpError extends Error {
   constructor(public status: number, public code: string, message: string, public extra: Record<string, unknown> = {}) {

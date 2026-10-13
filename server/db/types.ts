@@ -1,10 +1,125 @@
 // server/db/types.ts
-// Domain and database entity types for REUNItool v2.5
+// Domain and database entity types for REUNItool multi-tenant PostgreSQL
+
+export type UserRole = 'super_admin' | 'directeur_cabinet' | 'charge_mission' | 'agent';
 
 export interface TenantContext {
   orgId: string;
-  userId?: string;
-  role?: 'super_admin' | 'directeur_cabinet' | 'charge_mission' | 'agent';
+  userId: string;
+  role: UserRole;
+}
+
+export type Capability =
+  | 'meeting.create'
+  | 'meeting.read'
+  | 'meeting.read_confidential'
+  | 'meeting.edit'
+  | 'meeting.validate'
+  | 'attachment.add'
+  | 'attachment.remove'
+  | 'template.read'
+  | 'template.manage'
+  | 'template.assign'
+  | 'user.manage'
+  | 'kanban.update';
+
+export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
+  agent: [
+    'meeting.create',
+    'meeting.read',
+    'attachment.add',
+    'attachment.remove',
+    'template.read',
+    'template.assign',
+    'kanban.update'
+  ],
+  charge_mission: [
+    'meeting.create',
+    'meeting.read',
+    'meeting.edit',
+    'attachment.add',
+    'attachment.remove',
+    'template.read',
+    'template.assign',
+    'kanban.update'
+  ],
+  directeur_cabinet: [
+    'meeting.create',
+    'meeting.read',
+    'meeting.read_confidential',
+    'meeting.edit',
+    'meeting.validate',
+    'attachment.add',
+    'attachment.remove',
+    'template.read',
+    'template.manage',
+    'template.assign',
+    'kanban.update'
+  ],
+  super_admin: [
+    'meeting.create',
+    'meeting.read',
+    'meeting.read_confidential',
+    'meeting.edit',
+    'meeting.validate',
+    'attachment.add',
+    'attachment.remove',
+    'template.read',
+    'template.manage',
+    'template.assign',
+    'user.manage',
+    'kanban.update'
+  ]
+};
+
+export function can(user: { role: UserRole }, capability: Capability): boolean {
+  const list = ROLE_CAPABILITIES[user.role] || [];
+  return list.includes(capability);
+}
+
+export interface DbOrganisation {
+  id: string;
+  nom: string;
+  sigle: string;
+  secteur?: string;
+  quota_heures_mensuel: number;
+  google_drive_folder_id?: string;
+  created_at: string;
+}
+
+export interface DbUtilisateur {
+  id: string;
+  organisation_id: string;
+  nom: string;
+  prenom: string;
+  email: string;
+  password_hash?: string;
+  role: UserRole;
+  actif: boolean;
+  created_at: string;
+}
+
+export interface DbSession {
+  id: string;
+  user_id: string;
+  token_hash: string;
+  expires_at: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
+export interface DbDocumentTemplate {
+  id: string;
+  organisation_id: string;
+  name: string;
+  description?: string;
+  document_type: string;
+  storage_url: string;
+  mime_type: string;
+  active: boolean;
+  created_by?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export type ReunionStatut =
@@ -29,11 +144,24 @@ export interface DbReunion {
   created_by?: string;
   external_meeting_id?: string;
   platform: string;
-  capture_mode: 'audio' | 'video';
+  capture_mode: 'audio';
   source: string;
+  document_template_id?: string;
   processing_error?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface DbFichierSession {
+  id: string;
+  reunion_id: string;
+  type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+  nom_fichier: string;
+  storage_url: string;
+  taille_octets?: number;
+  mime_type?: string;
+  created_by?: string;
+  created_at: string;
 }
 
 export interface DbCompteRendu {

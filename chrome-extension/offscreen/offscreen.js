@@ -57,6 +57,13 @@ var RecordingStore = class {
       req.onerror = () => reject(req.error);
     });
   }
+  async addChunk(sessionId, chunkIndex, chunkBlob) {
+    return this.saveChunk(sessionId, chunkIndex, chunkBlob);
+  }
+  async getAssembledBlob(sessionId) {
+    const res = await this.assembleRecording(sessionId);
+    return res.blob;
+  }
   async assembleRecording(sessionId, fallbackMime) {
     const db = await this.dbPromise;
     const meta = await this.getSessionMeta(sessionId);
@@ -208,12 +215,10 @@ var activeSessionId = "";
 var activeMetadata = null;
 var activeCaptureMode = "audio";
 var activeMimeType = "";
-var maxDurationTimeout = null;
-var MAX_VIDEO_MINUTES = 15;
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.target !== "offscreen") return;
   if (message.type === "OFFSCREEN_START_CAPTURE") {
-    startCapture(message.streamId, message.sessionId, message.captureMode || "audio", message.metadata).then(() => sendResponse({ success: true })).catch((err) => sendResponse({ success: false, error: err?.message || String(err) }));
+    startCapture(message.streamId, message.sessionId, message.metadata).then(() => sendResponse({ success: true })).catch((err) => sendResponse({ success: false, error: err?.message || String(err) }));
     return true;
   }
   if (message.type === "OFFSCREEN_STOP_CAPTURE") {
@@ -253,10 +258,6 @@ async function cleanupMediaResources() {
   }
 }
 async function abortCapture() {
-  if (maxDurationTimeout) {
-    clearTimeout(maxDurationTimeout);
-    maxDurationTimeout = null;
-  }
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
     try {
       mediaRecorder.stop();
@@ -266,43 +267,21 @@ async function abortCapture() {
   mediaRecorder = null;
   await cleanupMediaResources();
 }
-async function startCapture(streamId, sessionId, captureMode, metadata) {
+async function startCapture(streamId, sessionId, metadata) {
   activeSessionId = sessionId;
   activeMetadata = metadata;
-  activeCaptureMode = captureMode;
+  activeCaptureMode = "audio";
   chunkCounter = 0;
-  let mediaStream;
   try {
-    let tabStream;
-    if (captureMode === "video") {
-      tabStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          mandatory: {
-            chromeMediaSource: "tab",
-            chromeMediaSourceId: streamId
-          }
-        },
-        video: {
-          mandatory: {
-            chromeMediaSource: "tab",
-            chromeMediaSourceId: streamId,
-            maxWidth: 1280,
-            maxHeight: 720,
-            maxFrameRate: 15
-          }
+    const tabStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        mandatory: {
+          chromeMediaSource: "tab",
+          chromeMediaSourceId: streamId
         }
-      });
-    } else {
-      tabStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          mandatory: {
-            chromeMediaSource: "tab",
-            chromeMediaSourceId: streamId
-          }
-        },
-        video: false
-      });
-    }
+      },
+      video: false
+    });
     currentStream = tabStream;
     let micStream = null;
     try {
@@ -327,156 +306,122 @@ async function startCapture(streamId, sessionId, captureMode, metadata) {
       const micSourceNode = audioContext.createMediaStreamSource(micStream);
       micSourceNode.connect(mixedDestination);
     }
-    let recorderStream;
-    if (captureMode === "video") {
-      const videoTracks = tabStream.getVideoTracks();
-      const mixedAudioTracks = mixedDestination.stream.getAudioTracks();
-      recorderStream = new MediaStream([...videoTracks, ...mixedAudioTracks]);
-      if (MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")) {
-        activeMimeType = "video/webm;codecs=vp9,opus";
-      } else if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")) {
-        activeMimeType = "video/webm;codecs=vp8,opus";
-      } else {
-        activeMimeType = "video/webm";
-      }
-      mediaRecorder = new MediaRecorder(recorderStream, {
-        mimeType: activeMimeType,
-        audioBitsPerSecond: 64e3,
-        videoBitsPerSecond: 8e5
-      });
-      if (maxDurationTimeout) clearTimeout(maxDurationTimeout);
-      maxDurationTimeout = setTimeout(async () => {
-        console.warn(`[Reunitool Offscreen] Max video duration reached (${MAX_VIDEO_MINUTES} min); stopping capture.`);
-        chrome.runtime.sendMessage({
-          type: "RECORDING_AUTO_STOPPED",
-          reason: `Session vid\xE9o limit\xE9e \xE0 ${MAX_VIDEO_MINUTES} min maximum pour garantir la stabilit\xE9.`
-        }).catch(() => {
-        });
-        try {
-          await stopCapture();
-          chrome.runtime.sendMessage({ type: "OFFSCREEN_RECORDING_ENDED" }).catch(() => {
-          });
-        } catch (autoStopErr) {
-          console.error("[Reunitool Offscreen] Auto-stop error:", autoStopErr);
-        }
-      }, MAX_VIDEO_MINUTES * 60 * 1e3);
-    } else {
-      recorderStream = mixedDestination.stream;
-      activeMimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
-      mediaRecorder = new MediaRecorder(recorderStream, {
-        mimeType: activeMimeType,
-        audioBitsPerSecond: 64e3
-      });
-    }
+    const recorderStream = mixedDestination.stream;
+    activeMimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
+    mediaRecorder = new MediaRecorder(recorderStream, {
+      mimeType: activeMimeType,
+      audioBitsPerSecond: 64e3
+    });
     await recordingStore.saveSessionMeta({
       sessionId: activeSessionId,
-      captureMode: activeCaptureMode,
+      captureMode: "audio",
       mimeType: activeMimeType,
       startedAt: (/* @__PURE__ */ new Date()).toISOString()
     });
     mediaRecorder.ondataavailable = async (event) => {
       if (event.data && event.data.size > 0) {
-        await recordingStore.saveChunk(activeSessionId, chunkCounter++, event.data);
+        chunkCounter++;
+        await recordingStore.addChunk(activeSessionId, chunkCounter, event.data);
       }
     };
     mediaRecorder.start(3e3);
+    console.log("[Reunitool Offscreen] Audio recording started:", {
+      sessionId,
+      mimeType: activeMimeType
+    });
   } catch (err) {
+    console.error("[Reunitool Offscreen] Capture start failed:", err);
     await cleanupMediaResources();
-    mediaRecorder = null;
     throw err;
   }
 }
 async function stopCapture() {
-  if (maxDurationTimeout) {
-    clearTimeout(maxDurationTimeout);
-    maxDurationTimeout = null;
-  }
-  const sessionIdToUpload = activeSessionId;
   return new Promise((resolve, reject) => {
-    if (!mediaRecorder) {
-      return reject(new Error("MediaRecorder is not active"));
+    if (!mediaRecorder || mediaRecorder.state === "inactive") {
+      cleanupMediaResources().then(() => reject(new Error("MediaRecorder is not active")));
+      return;
     }
     mediaRecorder.onstop = async () => {
       await cleanupMediaResources();
-      mediaRecorder = null;
       try {
-        const { blob, mimeType, captureMode } = await recordingStore.assembleRecording(
-          sessionIdToUpload,
-          activeMimeType
-        );
+        const assembledBlob = await recordingStore.getAssembledBlob(activeSessionId);
+        if (!assembledBlob || assembledBlob.size === 0) {
+          throw new Error("No recorded audio data found in storage");
+        }
+        const sessionMeta = await recordingStore.getSessionMeta(activeSessionId);
+        const startedAt = sessionMeta?.startedAt;
+        const endedAt = (/* @__PURE__ */ new Date()).toISOString();
+        console.log("[Reunitool Offscreen] Uploading audio recording to Reunitool proxy:", {
+          sessionId: activeSessionId,
+          size: assembledBlob.size,
+          type: activeMimeType
+        });
         const uploadResult = await reunitoolClient.uploadRecording({
           title: activeMetadata?.title || "Enregistrement R\xE9union",
           platform: activeMetadata?.platform || "google_meet",
-          captureMode,
-          mimeType,
+          captureMode: "audio",
+          mimeType: activeMimeType,
           meetingUrl: activeMetadata?.meetingUrl || "",
-          audioBlob: blob,
-          startedAt: activeMetadata?.startedAt,
-          endedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          participants: activeMetadata?.participants,
+          audioBlob: assembledBlob,
+          startedAt,
+          endedAt,
           onProgress: (percent) => {
             chrome.runtime.sendMessage({
               type: "UPLOAD_PROGRESS",
+              sessionId: activeSessionId,
               percent
             }).catch(() => {
             });
           }
         });
-        await recordingStore.clearSession(sessionIdToUpload);
+        await recordingStore.clearSession(activeSessionId);
+        console.log("[Reunitool Offscreen] Upload success:", uploadResult);
         resolve({
-          uploadStatus: "completed",
           meetingId: uploadResult.meetingId,
-          sessionId: sessionIdToUpload
+          status: uploadResult.status,
+          sessionId: activeSessionId
         });
       } catch (err) {
-        console.error("[Reunitool Offscreen] Upload failed; preserving chunks in IndexedDB for retry:", err);
+        console.error("[Reunitool Offscreen] Upload failed; chunks preserved for retry:", err);
         chrome.runtime.sendMessage({
           type: "UPLOAD_FAILED",
-          sessionId: sessionIdToUpload,
-          error: err?.message || "\xC9chec de transmission"
+          sessionId: activeSessionId,
+          error: err?.message || String(err)
         }).catch(() => {
         });
         reject(err);
       }
     };
-    if (mediaRecorder.state !== "inactive") {
-      mediaRecorder.stop();
-    } else {
-      mediaRecorder.onstop(new Event("stop"));
-    }
+    mediaRecorder.stop();
   });
 }
 async function retryUpload(sessionId) {
-  const meta = await recordingStore.getSessionMeta(sessionId);
-  if (!meta) {
-    throw new Error("Aucune session enregistr\xE9e trouv\xE9e pour r\xE9essai");
+  const assembledBlob = await recordingStore.getAssembledBlob(sessionId);
+  if (!assembledBlob || assembledBlob.size === 0) {
+    throw new Error("Aucun chunk disponible pour cette session.");
   }
-  const { blob, mimeType, captureMode } = await recordingStore.assembleRecording(
-    sessionId,
-    meta.mimeType
-  );
+  const sessionMeta = await recordingStore.getSessionMeta(sessionId);
+  const mimeType = sessionMeta?.mimeType || "audio/webm";
+  console.log(`[Reunitool Offscreen] Retrying upload for session ${sessionId} (${assembledBlob.size} bytes)...`);
   const uploadResult = await reunitoolClient.uploadRecording({
-    title: activeMetadata?.title || "Enregistrement R\xE9union",
-    platform: activeMetadata?.platform || "google_meet",
-    captureMode: meta.captureMode || captureMode,
+    title: "Enregistrement R\xE9union (R\xE9essai)",
+    platform: "google_meet",
+    captureMode: "audio",
     mimeType,
-    meetingUrl: activeMetadata?.meetingUrl || "",
-    audioBlob: blob,
-    startedAt: meta.startedAt,
+    meetingUrl: "",
+    audioBlob: assembledBlob,
+    startedAt: sessionMeta?.startedAt,
     endedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    participants: activeMetadata?.participants,
     onProgress: (percent) => {
       chrome.runtime.sendMessage({
         type: "UPLOAD_PROGRESS",
+        sessionId,
         percent
       }).catch(() => {
       });
     }
   });
   await recordingStore.clearSession(sessionId);
-  return {
-    uploadStatus: "completed",
-    meetingId: uploadResult.meetingId
-  };
+  return uploadResult;
 }
 //# sourceMappingURL=offscreen.js.map

@@ -12,27 +12,198 @@ import {
   Server,
   Database,
   AlertTriangle,
-  Info
+  Info,
+  FileText,
+  Users,
+  Plus,
+  Shield
 } from 'lucide-react';
 import { IntegrationHealth, HealthFetchState } from '../../types/integration';
 
+interface SettingsUser {
+  id: string;
+  email: string;
+  nom: string;
+  prenom: string;
+  role: string;
+  organisation_id: string;
+  organisation_nom?: string;
+}
+
 interface SettingsViewProps {
+  user?: SettingsUser | null;
   onResetData: () => void;
   onNavigateToExtension: () => void;
-  defaultTab?: 'profile' | 'organization' | 'capture' | 'integrations';
+  defaultTab?: 'profile' | 'organization' | 'capture' | 'integrations' | 'templates' | 'users';
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
+  user,
   onResetData,
   onNavigateToExtension,
   defaultTab = 'profile'
 }) => {
-  const [activeSection, setActiveSection] = useState<'profile' | 'organization' | 'capture' | 'integrations'>(defaultTab);
+  const [activeSection, setActiveSection] = useState<'profile' | 'organization' | 'capture' | 'integrations' | 'templates' | 'users'>(defaultTab);
 
-  // Read-only / dev profile
-  const userName = 'Utilisateur Système';
-  const userEmail = 'agent@reunitool.gouv.fr';
-  const orgName = 'Ministère de la Santé / Direction de Cabinet';
+  // Profile data from authenticated session
+  const userName = user ? `${user.prenom} ${user.nom}` : 'Utilisateur Connecté';
+  const userEmail = user?.email || 'agent@reunitool.gouv.fr';
+  const orgName = user?.organisation_nom || user?.organisation_id || 'Organisation Ministérielle';
+  const userRole = user?.role || 'agent';
+
+  const formatRole = (r: string) => {
+    switch (r) {
+      case 'super_admin': return 'Super Administrateur';
+      case 'directeur_cabinet': return 'Directeur de Cabinet';
+      case 'charge_mission': return 'Chargé de Mission';
+      case 'agent': return 'Agent Habilité';
+      default: return r;
+    }
+  };
+
+  // Templates management state
+  const [templatesList, setTemplatesList] = useState<any[]>([]);
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [newTemplateNom, setNewTemplateNom] = useState('');
+  const [newTemplateType, setNewTemplateType] = useState('Cabinet');
+  const [newTemplateMd, setNewTemplateMd] = useState('# COMPTE RENDU DE SÉANCE\n\n## 1. Contexte\n## 2. Décisions prises\n## 3. Plan d\'actions');
+  const [newTemplateIsDefault, setNewTemplateIsDefault] = useState(false);
+  const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
+  const [templateMessage, setTemplateMessage] = useState<string | null>(null);
+
+  const fetchTemplates = async () => {
+    setIsLoadingTemplates(true);
+    try {
+      const res = await fetch('/api/templates', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setTemplatesList(data.templates || []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoadingTemplates(false);
+    }
+  };
+
+  const handleCreateTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTemplateNom.trim()) return;
+    setIsCreatingTemplate(true);
+    setTemplateMessage(null);
+    try {
+      const res = await fetch('/api/templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          nom: newTemplateNom,
+          type_reunion: newTemplateType,
+          contenu_markdown: newTemplateMd,
+          est_defaut: newTemplateIsDefault
+        })
+      });
+      if (res.ok) {
+        setTemplateMessage('Modèle créé avec succès !');
+        setNewTemplateNom('');
+        fetchTemplates();
+      } else {
+        const err = await res.json();
+        setTemplateMessage(`Erreur: ${err.error || 'Échec création'}`);
+      }
+    } catch {
+      setTemplateMessage('Erreur réseau');
+    } finally {
+      setIsCreatingTemplate(false);
+    }
+  };
+
+  // Users management state
+  const [usersList, setUsersList] = useState<any[]>([]);
+  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserNom, setNewUserNom] = useState('');
+  const [newUserPrenom, setNewUserPrenom] = useState('');
+  const [newUserRole, setNewUserRole] = useState('agent');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [userActionMessage, setUserActionMessage] = useState<string | null>(null);
+
+  const fetchUsers = async () => {
+    setIsLoadingUsers(true);
+    try {
+      const res = await fetch('/api/users', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setUsersList(data.users || []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoadingUsers(false);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserEmail || !newUserPassword || !newUserNom) return;
+    setIsCreatingUser(true);
+    setUserActionMessage(null);
+    try {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: newUserEmail,
+          nom: newUserNom,
+          prenom: newUserPrenom,
+          role: newUserRole,
+          password: newUserPassword
+        })
+      });
+      if (res.ok) {
+        setUserActionMessage('Utilisateur créé avec succès !');
+        setNewUserEmail('');
+        setNewUserNom('');
+        setNewUserPrenom('');
+        setNewUserPassword('');
+        fetchUsers();
+      } else {
+        const err = await res.json();
+        setUserActionMessage(`Erreur: ${err.error || 'Échec création'}`);
+      }
+    } catch {
+      setUserActionMessage('Erreur réseau');
+    } finally {
+      setIsCreatingUser(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (userId: string, currentStatus: boolean) => {
+    try {
+      const res = await fetch(`/api/users/${userId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ actif: !currentStatus })
+      });
+      if (res.ok) {
+        fetchUsers();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === 'templates') {
+      fetchTemplates();
+    }
+    if (activeSection === 'users') {
+      fetchUsers();
+    }
+  }, [activeSection]);
 
   // Client-side preferences persisted in localStorage
   const [language, setLanguage] = useState(() => {
@@ -146,12 +317,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-neutral-200 dark:border-neutral-800 gap-6 text-xs font-medium">
+      <div className="flex border-b border-neutral-200 dark:border-neutral-800 gap-6 text-xs font-medium overflow-x-auto">
         {[
           { id: 'profile', label: 'Profil', icon: User },
           { id: 'organization', label: 'Organisation', icon: Building },
           { id: 'capture', label: 'Préférences de capture', icon: Radio },
-          { id: 'integrations', label: 'Intégrations', icon: Puzzle }
+          { id: 'integrations', label: 'Intégrations', icon: Puzzle },
+          ...(['super_admin', 'directeur_cabinet'].includes(userRole)
+            ? [{ id: 'templates', label: 'Modèles de documents', icon: FileText }]
+            : []),
+          ...(userRole === 'super_admin'
+            ? [{ id: 'users', label: 'Gestion Utilisateurs', icon: Users }]
+            : [])
         ].map(tab => {
           const Icon = tab.icon;
           const isActive = activeSection === tab.id;
@@ -159,7 +336,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               key={tab.id}
               onClick={() => setActiveSection(tab.id as any)}
-              className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+              className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                 isActive
                   ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
@@ -185,15 +362,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-bold text-lg flex items-center justify-center">
-              US
+            <div className="w-14 h-14 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-bold text-lg flex items-center justify-center uppercase">
+              {(user?.prenom?.[0] || 'U')}{(user?.nom?.[0] || 'S')}
             </div>
             <div>
               <p className="text-xs font-semibold text-neutral-900 dark:text-white">
                 {userName}
               </p>
               <p className="text-[11px] text-neutral-400">
-                Directeur de Cabinet / Agent habilité
+                {formatRole(userRole)}
               </p>
             </div>
           </div>
@@ -578,6 +755,295 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Templates Section */}
+      {activeSection === 'templates' && (
+        <div className="space-y-6">
+          {/* Create new template form */}
+          <form onSubmit={handleCreateTemplate} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Nouveau Modèle de Document</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Définissez un gabarit ministériel pour structurer les comptes rendus et synthèses.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isCreatingTemplate || !newTemplateNom.trim()}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Créer le modèle</span>
+              </button>
+            </div>
+
+            {templateMessage && (
+              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                {templateMessage}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Nom du gabarit
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex : Réunion de Cabinet Hebdomadaire"
+                  value={newTemplateNom}
+                  onChange={e => setNewTemplateNom(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Type de séance
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex : Cabinet, CODIR, Bilatérale..."
+                  value={newTemplateType}
+                  onChange={e => setNewTemplateType(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                Structure Markdown par défaut
+              </label>
+              <textarea
+                rows={4}
+                value={newTemplateMd}
+                onChange={e => setNewTemplateMd(e.target.value)}
+                className="w-full p-3 font-mono text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 cursor-pointer select-none text-xs">
+              <input
+                type="checkbox"
+                checked={newTemplateIsDefault}
+                onChange={e => setNewTemplateIsDefault(e.target.checked)}
+                className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span className="text-neutral-700 dark:text-neutral-300">
+                Définir comme modèle par défaut de l'organisation
+              </span>
+            </label>
+          </form>
+
+          {/* List existing templates */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+              Modèles enregistrés ({templatesList.length})
+            </h3>
+
+            {isLoadingTemplates ? (
+              <p className="text-xs text-neutral-400 py-4 text-center">Chargement des modèles...</p>
+            ) : templatesList.length === 0 ? (
+              <p className="text-xs text-neutral-400 py-4 text-center">Aucun modèle pour le moment.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                {templatesList.map(tpl => (
+                  <div key={tpl.id} className="py-3.5 space-y-2 first:pt-0 last:pb-0">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+                          {tpl.nom}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-mono">
+                          {tpl.type_reunion}
+                        </span>
+                        {tpl.est_defaut && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold">
+                            Défaut
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-mono text-neutral-400">
+                        {new Date(tpl.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <pre className="text-[11px] font-mono p-2.5 bg-neutral-50 dark:bg-neutral-800/60 rounded border border-neutral-100 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300 max-h-24 overflow-y-auto whitespace-pre-wrap">
+                      {tpl.contenu_markdown}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Users Section */}
+      {activeSection === 'users' && (
+        <div className="space-y-6">
+          {/* Create user form */}
+          <form onSubmit={handleCreateUser} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Créer un Utilisateur</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Ajoutez un collaborateur ministériel avec un rôle et des permissions sécurisées par RLS.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isCreatingUser || !newUserEmail || !newUserPassword || !newUserNom}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Enregistrer</span>
+              </button>
+            </div>
+
+            {userActionMessage && (
+              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                {userActionMessage}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Nom
+                </label>
+                <input
+                  type="text"
+                  placeholder="Dupont"
+                  value={newUserNom}
+                  onChange={e => setNewUserNom(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Prénom
+                </label>
+                <input
+                  type="text"
+                  placeholder="Jean"
+                  value={newUserPrenom}
+                  onChange={e => setNewUserPrenom(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Adresse email
+                </label>
+                <input
+                  type="email"
+                  placeholder="jean.dupont@reunitool.gouv.fr"
+                  value={newUserEmail}
+                  onChange={e => setNewUserEmail(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Rôle ministériel
+                </label>
+                <select
+                  value={newUserRole}
+                  onChange={e => setNewUserRole(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                >
+                  <option value="agent">Agent Habilité</option>
+                  <option value="charge_mission">Chargé de Mission</option>
+                  <option value="directeur_cabinet">Directeur de Cabinet</option>
+                  <option value="super_admin">Super Administrateur</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Mot de passe temporaire (min 8 car.)
+                </label>
+                <input
+                  type="password"
+                  placeholder="••••••••"
+                  value={newUserPassword}
+                  onChange={e => setNewUserPassword(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                  required
+                  minLength={8}
+                />
+              </div>
+            </div>
+          </form>
+
+          {/* List existing users */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+              Utilisateurs ({usersList.length})
+            </h3>
+
+            {isLoadingUsers ? (
+              <p className="text-xs text-neutral-400 py-4 text-center">Chargement des utilisateurs...</p>
+            ) : usersList.length === 0 ? (
+              <p className="text-xs text-neutral-400 py-4 text-center">Aucun utilisateur.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                {usersList.map(u => (
+                  <div key={u.id} className="py-3 flex items-center justify-between first:pt-0 last:pb-0">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-bold text-xs flex items-center justify-center uppercase">
+                        {(u.prenom?.[0] || '')}{(u.nom?.[0] || 'U')}
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium text-neutral-900 dark:text-white">
+                          {u.prenom} {u.nom}
+                        </p>
+                        <p className="text-[11px] text-neutral-400">
+                          {u.email}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        {formatRole(u.role)}
+                      </span>
+
+                      <button
+                        onClick={() => handleToggleUserStatus(u.id, u.actif)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                          u.actif
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
+                            : 'bg-rose-100 text-rose-800 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300'
+                        }`}
+                        title="Cliquer pour changer le statut"
+                      >
+                        {u.actif ? 'Actif' : 'Inactif'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

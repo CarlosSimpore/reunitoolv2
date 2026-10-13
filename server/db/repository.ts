@@ -1,14 +1,20 @@
 // server/db/repository.ts
-import { Pool, PoolClient } from 'pg';
+import { Pool } from 'pg';
 import crypto from 'node:crypto';
-import { getDatabasePool, withTenantContext } from './pool';
+import { withTenantContext } from './pool';
 import type {
   DbCompteRendu,
+  DbDocumentTemplate,
+  DbFichierSession,
+  DbOrganisation,
   DbReunion,
+  DbSession,
   DbTacheKanban,
+  DbUtilisateur,
   N8nCallbackPayload,
   ReunionStatut,
-  TenantContext
+  TenantContext,
+  UserRole
 } from './types';
 import type { Meeting } from '../../src/types/meeting';
 
@@ -23,9 +29,10 @@ export interface IMeetingRepository {
       ordre_du_jour?: string;
       is_confidentiel?: boolean;
       platform?: string;
-      capture_mode?: 'audio' | 'video';
+      capture_mode?: 'audio';
       source?: string;
       external_meeting_id?: string;
+      document_template_id?: string;
     }
   ): Promise<DbReunion>;
 
@@ -33,6 +40,8 @@ export interface IMeetingRepository {
     reunion: DbReunion;
     compte_rendu?: DbCompteRendu;
     kanban: DbTacheKanban[];
+    files: DbFichierSession[];
+    template?: DbDocumentTemplate;
   } | null>;
 
   listReunions(
@@ -71,6 +80,61 @@ export interface IMeetingRepository {
     taskId: string,
     statut: 'A_FAIRE' | 'EN_COURS' | 'TERMINE'
   ): Promise<boolean>;
+
+  // Authentication & Users
+  findUserByEmail(email: string): Promise<DbUtilisateur | null>;
+  getUserById(id: string): Promise<DbUtilisateur | null>;
+  createUser(params: {
+    organisation_id: string;
+    nom: string;
+    prenom: string;
+    email: string;
+    password_hash: string;
+    role: UserRole;
+  }): Promise<DbUtilisateur>;
+  listUsers(context: TenantContext): Promise<DbUtilisateur[]>;
+  updateUserStatus(context: TenantContext, userId: string, actif: boolean): Promise<boolean>;
+
+  // Sessions
+  createSession(userId: string, tokenHash: string, expiresAt: string): Promise<DbSession>;
+  getSessionWithUser(tokenHash: string): Promise<{ session: DbSession; user: DbUtilisateur; org: DbOrganisation } | null>;
+  deleteSession(tokenHash: string): Promise<boolean>;
+
+  // Meeting Attachments (fichiers_session)
+  addFichierSession(
+    context: TenantContext,
+    params: {
+      reunion_id: string;
+      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+      nom_fichier: string;
+      storage_url: string;
+      taille_octets?: number;
+      mime_type?: string;
+    }
+  ): Promise<DbFichierSession>;
+  listFichiersSession(context: TenantContext, reunionId: string): Promise<DbFichierSession[]>;
+  deleteFichierSession(context: TenantContext, reunionId: string, fileId: string): Promise<boolean>;
+  getFichierSession(context: TenantContext, fileId: string): Promise<DbFichierSession | null>;
+
+  // Document Templates
+  createTemplate(
+    context: TenantContext,
+    params: {
+      name: string;
+      description?: string;
+      document_type: string;
+      storage_url: string;
+      mime_type: string;
+      active?: boolean;
+    }
+  ): Promise<DbDocumentTemplate>;
+  listTemplates(context: TenantContext): Promise<DbDocumentTemplate[]>;
+  getTemplate(context: TenantContext, templateId: string): Promise<DbDocumentTemplate | null>;
+  updateTemplate(
+    context: TenantContext,
+    templateId: string,
+    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
+  ): Promise<DbDocumentTemplate>;
 }
 
 export class PostgresMeetingRepository implements IMeetingRepository {
@@ -86,9 +150,10 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       ordre_du_jour?: string;
       is_confidentiel?: boolean;
       platform?: string;
-      capture_mode?: 'audio' | 'video';
+      capture_mode?: 'audio';
       source?: string;
       external_meeting_id?: string;
+      document_template_id?: string;
     }
   ): Promise<DbReunion> {
     return withTenantContext(this.pool, context, async client => {
@@ -99,19 +164,22 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       const participants = JSON.stringify(params.participants || []);
       const isConfidentiel = Boolean(params.is_confidentiel);
       const platform = params.platform || 'google_meet';
-      const captureMode = params.capture_mode || 'audio';
+      const captureMode = 'audio';
       const source = params.source || 'chrome_extension';
       const externalId = params.external_meeting_id || id;
+      const templateId = params.document_template_id || null;
 
       const query = `
         INSERT INTO reunions (
           id, organisation_id, titre, date_reunion, type_canal,
           participants, ordre_du_jour, statut, is_confidentiel,
-          created_by, external_meeting_id, platform, capture_mode, source
+          created_by, external_meeting_id, platform, capture_mode, source,
+          document_template_id
         ) VALUES (
           $1, $2, $3, $4, $5,
           $6, $7, 'EN_ATTENTE_IA', $8,
-          $9, $10, $11, $12, $13
+          $9, $10, $11, $12, $13,
+          $14
         ) RETURNING *;
       `;
 
@@ -128,7 +196,8 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         externalId,
         platform,
         captureMode,
-        source
+        source,
+        templateId
       ];
 
       const res = await client.query(query, values);
@@ -143,6 +212,8 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     reunion: DbReunion;
     compte_rendu?: DbCompteRendu;
     kanban: DbTacheKanban[];
+    files: DbFichierSession[];
+    template?: DbDocumentTemplate;
   } | null> {
     return withTenantContext(this.pool, context, async client => {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -169,7 +240,22 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       );
       const kanban = kRes.rows;
 
-      return { reunion, compte_rendu, kanban };
+      const fRes = await client.query(
+        `SELECT * FROM fichiers_session WHERE reunion_id = $1 ORDER BY created_at ASC;`,
+        [reunion.id]
+      );
+      const files: DbFichierSession[] = fRes.rows;
+
+      let template: DbDocumentTemplate | undefined;
+      if (reunion.document_template_id) {
+        const tRes = await client.query(
+          `SELECT * FROM document_templates WHERE id = $1 LIMIT 1;`,
+          [reunion.document_template_id]
+        );
+        template = tRes.rows[0] || undefined;
+      }
+
+      return { reunion, compte_rendu, kanban, files, template };
     });
   }
 
@@ -198,26 +284,27 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       `;
 
       const res = await client.query(q, [limit, offset]);
-      const countRes = await client.query(`SELECT COUNT(*) as count FROM reunions;`);
+      const countRes = await client.query(`SELECT COUNT(*) FROM reunions;`);
       const total = parseInt(countRes.rows[0]?.count || '0', 10);
 
-      const meetings: Meeting[] = res.rows.map(row => {
-        const decisions = Array.isArray(row.decisions_cles)
-          ? row.decisions_cles.map((d: any, idx: number) => ({
-              id: `dec-${idx + 1}`,
-              decision: typeof d === 'string' ? d : d.decision || String(d)
-            }))
-          : [];
+      const statusMap: Record<string, Meeting['status']> = {
+        BROUILLON: 'processing',
+        EN_ATTENTE_IA: 'processing',
+        TRAITEMENT_IA: 'processing',
+        A_REVISER: 'completed',
+        VALIDE: 'completed',
+        REJETE: 'failed',
+        ECHEC_IA: 'failed'
+      };
 
-        const statusMap: Record<string, Meeting['status']> = {
-          BROUILLON: 'processing',
-          EN_ATTENTE_IA: 'processing',
-          TRAITEMENT_IA: 'processing',
-          A_REVISER: 'completed',
-          VALIDE: 'completed',
-          REJETE: 'failed',
-          ECHEC_IA: 'failed'
-        };
+      const list: Meeting[] = res.rows.map(row => {
+        let decisions: any[] = [];
+        if (Array.isArray(row.decisions_cles)) {
+          decisions = row.decisions_cles.map((d: any, idx: number) => ({
+            id: `dec-${idx + 1}`,
+            decision: typeof d === 'string' ? d : d.decision || String(d)
+          }));
+        }
 
         return {
           id: row.external_meeting_id || row.id,
@@ -225,23 +312,27 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           external_meeting_id: row.external_meeting_id || row.id,
           title: row.titre,
           date: String(row.date_reunion).slice(0, 10),
-          platform: (row.platform || 'google_meet') as any,
-          participants: Array.isArray(row.participants) ? row.participants : [],
+          platform: row.platform as any,
+          participants: Array.isArray(row.participants)
+            ? row.participants
+            : typeof row.participants === 'string'
+            ? JSON.parse(row.participants)
+            : [],
           summary: row.synthese_executive || '',
           transcript: row.raw_transcription || '',
           decisions,
           recommendations: [],
           confidential: row.is_confidentiel,
           status: statusMap[row.statut] || 'processing',
-          document_url: row.gdoc_url || undefined,
+          document_url: row.gdoc_url,
           created_at: row.created_at,
-          source: (row.source || 'chrome_extension') as any,
-          capture_mode: row.capture_mode as any,
+          source: row.source as any,
+          capture_mode: 'audio',
           error_message: row.processing_error
         };
       });
 
-      return { list: meetings, total };
+      return { list, total };
     });
   }
 
@@ -252,10 +343,14 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     processingError?: string
   ): Promise<boolean> {
     return withTenantContext(this.pool, context, async client => {
-      const res = await client.query(
-        `UPDATE reunions SET statut = $1, processing_error = $2, updated_at = NOW() WHERE id = $3;`,
-        [statut, processingError || null, id]
-      );
+      const q = `
+        UPDATE reunions
+        SET statut = $1,
+            processing_error = $2,
+            updated_at = NOW()
+        WHERE id = $3;
+      `;
+      const res = await client.query(q, [statut, processingError || null, id]);
       return (res.rowCount || 0) > 0;
     });
   }
@@ -268,85 +363,98 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     try {
       await client.query('BEGIN');
 
-      // 1. Locate reunion by ID or external_meeting_id (system context)
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId);
-      const findQuery = isUuid
-        ? `SELECT * FROM reunions WHERE id = $1 OR external_meeting_id = $1 LIMIT 1;`
-        : `SELECT * FROM reunions WHERE external_meeting_id = $1 LIMIT 1;`;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        sessionId
+      );
+      const findQ = isUuid
+        ? `SELECT id, organisation_id FROM reunions WHERE id = $1 OR external_meeting_id = $1 LIMIT 1;`
+        : `SELECT id, organisation_id FROM reunions WHERE external_meeting_id = $1 LIMIT 1;`;
 
-      const rRes = await client.query(findQuery, [sessionId]);
+      const rRes = await client.query(findQ, [sessionId]);
       if (rRes.rowCount === 0) {
-        await client.query('ROLLBACK');
         throw new Error(`Session ID inconnu : ${sessionId}`);
       }
 
-      const reunion = rRes.rows[0];
-      const reunionId = reunion.id;
-      const orgId = reunion.organisation_id;
+      const reunionId = rRes.rows[0].id;
+      const orgId = rRes.rows[0].organisation_id;
 
       if (payload.status === 'FAILED') {
         await client.query(
           `UPDATE reunions SET statut = 'ECHEC_IA', processing_error = $1, updated_at = NOW() WHERE id = $2;`,
-          [payload.error || 'Erreur signalée par n8n', reunionId]
+          [payload.error || 'Échec du traitement n8n', reunionId]
         );
         await client.query('COMMIT');
-        return { success: true, reunionId };
+        return { success: false, reunionId };
       }
 
-      const data = payload.data || {};
-      const cr = data.compte_rendu || {};
-      const docs = data.documents || {};
-      const actions = data.kanban_actions || [];
-
-      // 2. Update reunion status to A_REVISER
       await client.query(
-        `UPDATE reunions SET statut = 'A_REVISER', updated_at = NOW() WHERE id = $1;`,
+        `UPDATE reunions SET statut = 'A_REVISER', processing_error = NULL, updated_at = NOW() WHERE id = $1;`,
         [reunionId]
       );
 
-      // 3. Upsert compte_rendu
-      const crId = crypto.randomUUID();
-      const decisionsJson = JSON.stringify(cr.decisions_cles || []);
-      const pointsJson = JSON.stringify(cr.points_discussion || []);
-      const risquesJson = JSON.stringify(cr.risques_alertes || []);
+      const crData = (payload as any).compte_rendu || payload.data?.compte_rendu || {};
+      const docData = (payload as any).documents || payload.data?.documents || {};
+      const actions = (payload as any).taches_kanban || payload.data?.kanban_actions || [];
 
-      const upsertCrQuery = `
-        INSERT INTO comptes_rendus (
-          id, reunion_id, synthese_executive, decisions_cles,
-          points_discussion, risques_alertes, raw_transcription,
-          gdoc_url, docx_storage_url, version, updated_at
-        ) VALUES (
-          $1, $2, $3, $4,
-          $5, $6, $7,
-          $8, $9, 1, NOW()
-        )
-        ON CONFLICT (reunion_id) DO UPDATE SET
-          synthese_executive = EXCLUDED.synthese_executive,
-          decisions_cles = EXCLUDED.decisions_cles,
-          points_discussion = EXCLUDED.points_discussion,
-          risques_alertes = EXCLUDED.risques_alertes,
-          raw_transcription = COALESCE(EXCLUDED.raw_transcription, comptes_rendus.raw_transcription),
-          gdoc_url = COALESCE(EXCLUDED.gdoc_url, comptes_rendus.gdoc_url),
-          docx_storage_url = COALESCE(EXCLUDED.docx_storage_url, comptes_rendus.docx_storage_url),
-          updated_at = NOW()
-        RETURNING id;
-      `;
+      const decisionsJson = JSON.stringify(crData.decisions_cles || []);
+      const pointsJson = JSON.stringify(crData.points_discussion || []);
+      const risquesJson = JSON.stringify(crData.risques_alertes || []);
+      const gdocUrl = crData.gdoc_url || docData.gdoc_url || null;
+      const docxUrl = crData.docx_storage_url || docData.docx_download_url || null;
 
-      const crResult = await client.query(upsertCrQuery, [
-        crId,
-        reunionId,
-        cr.synthese_executive || null,
-        decisionsJson,
-        pointsJson,
-        risquesJson,
-        cr.raw_transcription || null,
-        docs.gdoc_url || null,
-        docs.docx_download_url || null
-      ]);
+      const crRes = await client.query(
+        `SELECT id, version FROM comptes_rendus WHERE reunion_id = $1 LIMIT 1;`,
+        [reunionId]
+      );
 
-      const effectiveCrId = crResult.rows[0]?.id || crId;
+      let effectiveCrId = '';
+      if (crRes.rowCount === 0) {
+        const insertCr = `
+          INSERT INTO comptes_rendus (
+            id, reunion_id, synthese_executive, decisions_cles,
+            points_discussion, risques_alertes, raw_transcription,
+            gdoc_url, docx_storage_url, version
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)
+          RETURNING id;
+        `;
+        effectiveCrId = crypto.randomUUID();
+        await client.query(insertCr, [
+          effectiveCrId,
+          reunionId,
+          crData.synthese_executive || null,
+          decisionsJson,
+          pointsJson,
+          risquesJson,
+          crData.raw_transcription || null,
+          gdocUrl,
+          docxUrl
+        ]);
+      } else {
+        effectiveCrId = crRes.rows[0].id;
+        const updateCr = `
+          UPDATE comptes_rendus
+          SET synthese_executive = $1,
+              decisions_cles = $2,
+              points_discussion = $3,
+              risques_alertes = $4,
+              raw_transcription = $5,
+              gdoc_url = $6,
+              docx_storage_url = $7,
+              updated_at = NOW()
+          WHERE id = $8;
+        `;
+        await client.query(updateCr, [
+          crData.synthese_executive || null,
+          decisionsJson,
+          pointsJson,
+          risquesJson,
+          crData.raw_transcription || null,
+          gdocUrl,
+          docxUrl,
+          effectiveCrId
+        ]);
+      }
 
-      // 4. Archive initial V1 in compte_rendu_versions (idempotent: avoid duplicate V1)
       const checkV1 = await client.query(
         `SELECT id FROM compte_rendu_versions WHERE reunion_id = $1 AND version = 1;`,
         [reunionId]
@@ -361,7 +469,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
             crypto.randomUUID(),
             effectiveCrId,
             reunionId,
-            cr.synthese_executive || null,
+            crData.synthese_executive || null,
             decisionsJson,
             pointsJson,
             risquesJson
@@ -369,12 +477,12 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         );
       }
 
-      // 5. Replace kanban tasks for this reunion cleanly (idempotence)
       await client.query(`DELETE FROM taches_kanban WHERE reunion_id = $1;`, [reunionId]);
 
       for (let i = 0; i < actions.length; i++) {
         const action = actions[i];
         const taskId = crypto.randomUUID();
+        const actionTitle = action.titre || action.action || 'Action';
         const prio = (action.priorite || 'P3-Moyenne') as any;
         const taskStatut = (action.statut || 'A_FAIRE') as any;
 
@@ -388,9 +496,9 @@ export class PostgresMeetingRepository implements IMeetingRepository {
             taskId,
             reunionId,
             orgId,
-            action.action,
-            action.responsable || null,
-            action.email || null,
+            actionTitle,
+            action.responsable_nom || action.responsable || null,
+            action.responsable_email || action.email || null,
             action.echeance || null,
             prio,
             taskStatut,
@@ -425,24 +533,49 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         `SELECT * FROM comptes_rendus WHERE reunion_id = $1 LIMIT 1;`,
         [reunionId]
       );
+
+      const decisions = updates.decisions_cles
+        ? JSON.stringify(updates.decisions_cles)
+        : JSON.stringify([]);
+      const points = updates.points_discussion
+        ? JSON.stringify(updates.points_discussion)
+        : JSON.stringify([]);
+      const risques = updates.risques_alertes
+        ? JSON.stringify(updates.risques_alertes)
+        : JSON.stringify([]);
+
       if (crRes.rowCount === 0) {
-        throw new Error('Compte rendu introuvable');
+        const insertQ = `
+          INSERT INTO comptes_rendus (
+            id, reunion_id, synthese_executive, decisions_cles,
+            points_discussion, risques_alertes, version, valide_par,
+            date_validation, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, 2, $7, ${updates.lockOfficial ? 'NOW()' : 'NULL'}, NOW())
+          RETURNING *;
+        `;
+        const res = await client.query(insertQ, [
+          crypto.randomUUID(),
+          reunionId,
+          updates.synthese_executive || null,
+          decisions,
+          points,
+          risques,
+          context.userId || null
+        ]);
+
+        if (updates.lockOfficial) {
+          await client.query(`UPDATE reunions SET statut = 'VALIDE', updated_at = NOW() WHERE id = $1;`, [reunionId]);
+        }
+        return res.rows[0];
       }
 
       const cr = crRes.rows[0];
       const nextVersion = (cr.version || 1) + 1;
       const synthese = updates.synthese_executive ?? cr.synthese_executive;
-      const decisions = updates.decisions_cles
-        ? JSON.stringify(updates.decisions_cles)
-        : cr.decisions_cles;
-      const points = updates.points_discussion
-        ? JSON.stringify(updates.points_discussion)
-        : cr.points_discussion;
-      const risques = updates.risques_alertes
-        ? JSON.stringify(updates.risques_alertes)
-        : cr.risques_alertes;
+      const decJson = updates.decisions_cles ? JSON.stringify(updates.decisions_cles) : cr.decisions_cles;
+      const ptsJson = updates.points_discussion ? JSON.stringify(updates.points_discussion) : cr.points_discussion;
+      const rsqJson = updates.risques_alertes ? JSON.stringify(updates.risques_alertes) : cr.risques_alertes;
 
-      // Update CR row
       const updateQ = `
         UPDATE comptes_rendus
         SET synthese_executive = $1,
@@ -459,15 +592,14 @@ export class PostgresMeetingRepository implements IMeetingRepository {
 
       const updatedRes = await client.query(updateQ, [
         synthese,
-        decisions,
-        points,
-        risques,
+        decJson,
+        ptsJson,
+        rsqJson,
         nextVersion,
         context.userId || null,
         reunionId
       ]);
 
-      // Archive new version
       await client.query(
         `INSERT INTO compte_rendu_versions (
           id, compte_rendu_id, reunion_id, version,
@@ -479,14 +611,13 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           reunionId,
           nextVersion,
           synthese,
-          decisions,
-          points,
-          risques,
+          decJson,
+          ptsJson,
+          rsqJson,
           context.userId || null
         ]
       );
 
-      // If locking official version: update reunion status to VALIDE
       if (updates.lockOfficial) {
         await client.query(`UPDATE reunions SET statut = 'VALIDE', updated_at = NOW() WHERE id = $1;`, [
           reunionId
@@ -517,6 +648,281 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         [statut, taskId]
       );
       return (res.rowCount || 0) > 0;
+    });
+  }
+
+  // Authentication & Users
+  async findUserByEmail(email: string): Promise<DbUtilisateur | null> {
+    const res = await this.pool.query(
+      `SELECT * FROM utilisateurs WHERE LOWER(email) = LOWER($1) LIMIT 1;`,
+      [email.trim()]
+    );
+    return res.rows[0] || null;
+  }
+
+  async getUserById(id: string): Promise<DbUtilisateur | null> {
+    const res = await this.pool.query(
+      `SELECT * FROM utilisateurs WHERE id = $1 LIMIT 1;`,
+      [id]
+    );
+    return res.rows[0] || null;
+  }
+
+  async createUser(params: {
+    organisation_id: string;
+    nom: string;
+    prenom: string;
+    email: string;
+    password_hash: string;
+    role: UserRole;
+  }): Promise<DbUtilisateur> {
+    const id = crypto.randomUUID();
+    const res = await this.pool.query(
+      `INSERT INTO utilisateurs (
+        id, organisation_id, nom, prenom, email, password_hash, role, actif
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+      RETURNING *;`,
+      [
+        id,
+        params.organisation_id,
+        params.nom,
+        params.prenom,
+        params.email.toLowerCase().trim(),
+        params.password_hash,
+        params.role
+      ]
+    );
+    return res.rows[0];
+  }
+
+  async listUsers(context: TenantContext): Promise<DbUtilisateur[]> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT id, organisation_id, nom, prenom, email, role, actif, created_at
+         FROM utilisateurs
+         ORDER BY nom ASC, prenom ASC;`
+      );
+      return res.rows;
+    });
+  }
+
+  async updateUserStatus(context: TenantContext, userId: string, actif: boolean): Promise<boolean> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `UPDATE utilisateurs SET actif = $1 WHERE id = $2;`,
+        [actif, userId]
+      );
+      return (res.rowCount || 0) > 0;
+    });
+  }
+
+  // Sessions
+  async createSession(userId: string, tokenHash: string, expiresAt: string): Promise<DbSession> {
+    const id = crypto.randomUUID();
+    const res = await this.pool.query(
+      `INSERT INTO sessions (id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *;`,
+      [id, userId, tokenHash, expiresAt]
+    );
+    return res.rows[0];
+  }
+
+  async getSessionWithUser(tokenHash: string): Promise<{ session: DbSession; user: DbUtilisateur; org: DbOrganisation } | null> {
+    const q = `
+      SELECT s.*,
+             u.id as user_id, u.organisation_id, u.nom, u.prenom, u.email, u.role, u.actif, u.created_at as user_created_at,
+             o.id as org_id, o.nom as org_nom, o.sigle as org_sigle, o.secteur as org_secteur, o.quota_heures_mensuel, o.created_at as org_created_at
+      FROM sessions s
+      JOIN utilisateurs u ON s.user_id = u.id
+      JOIN organisations o ON u.organisation_id = o.id
+      WHERE s.token_hash = $1
+        AND s.expires_at > NOW()
+        AND u.actif IS TRUE
+      LIMIT 1;
+    `;
+    const res = await this.pool.query(q, [tokenHash]);
+    if (res.rowCount === 0) return null;
+
+    const row = res.rows[0];
+    // Update last_used_at asynchronously
+    this.pool.query(`UPDATE sessions SET last_used_at = NOW() WHERE id = $1;`, [row.id]).catch(() => {});
+
+    return {
+      session: {
+        id: row.id,
+        user_id: row.user_id,
+        token_hash: row.token_hash,
+        expires_at: row.expires_at,
+        created_at: row.created_at,
+        last_used_at: row.last_used_at
+      },
+      user: {
+        id: row.user_id,
+        organisation_id: row.organisation_id,
+        nom: row.nom,
+        prenom: row.prenom,
+        email: row.email,
+        role: row.role,
+        actif: row.actif,
+        created_at: row.user_created_at
+      },
+      org: {
+        id: row.org_id,
+        nom: row.org_nom,
+        sigle: row.org_sigle,
+        secteur: row.org_secteur,
+        quota_heures_mensuel: row.quota_heures_mensuel,
+        created_at: row.org_created_at
+      }
+    };
+  }
+
+  async deleteSession(tokenHash: string): Promise<boolean> {
+    const res = await this.pool.query(`DELETE FROM sessions WHERE token_hash = $1;`, [tokenHash]);
+    return (res.rowCount || 0) > 0;
+  }
+
+  // Meeting Attachments
+  async addFichierSession(
+    context: TenantContext,
+    params: {
+      reunion_id: string;
+      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+      nom_fichier: string;
+      storage_url: string;
+      taille_octets?: number;
+      mime_type?: string;
+    }
+  ): Promise<DbFichierSession> {
+    return withTenantContext(this.pool, context, async client => {
+      const id = crypto.randomUUID();
+      const res = await client.query(
+        `INSERT INTO fichiers_session (
+          id, reunion_id, type_fichier, nom_fichier, storage_url, taille_octets, mime_type, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *;`,
+        [
+          id,
+          params.reunion_id,
+          params.type_fichier,
+          params.nom_fichier,
+          params.storage_url,
+          params.taille_octets || null,
+          params.mime_type || null,
+          context.userId || null
+        ]
+      );
+      return res.rows[0];
+    });
+  }
+
+  async listFichiersSession(context: TenantContext, reunionId: string): Promise<DbFichierSession[]> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT * FROM fichiers_session WHERE reunion_id = $1 ORDER BY created_at ASC;`,
+        [reunionId]
+      );
+      return res.rows;
+    });
+  }
+
+  async deleteFichierSession(context: TenantContext, reunionId: string, fileId: string): Promise<boolean> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `DELETE FROM fichiers_session WHERE id = $1 AND reunion_id = $2;`,
+        [fileId, reunionId]
+      );
+      return (res.rowCount || 0) > 0;
+    });
+  }
+
+  async getFichierSession(context: TenantContext, fileId: string): Promise<DbFichierSession | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT * FROM fichiers_session WHERE id = $1 LIMIT 1;`,
+        [fileId]
+      );
+      return res.rows[0] || null;
+    });
+  }
+
+  // Document Templates
+  async createTemplate(
+    context: TenantContext,
+    params: {
+      name: string;
+      description?: string;
+      document_type: string;
+      storage_url: string;
+      mime_type: string;
+      active?: boolean;
+    }
+  ): Promise<DbDocumentTemplate> {
+    return withTenantContext(this.pool, context, async client => {
+      const id = crypto.randomUUID();
+      const res = await client.query(
+        `INSERT INTO document_templates (
+          id, organisation_id, name, description, document_type, storage_url, mime_type, active, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING *;`,
+        [
+          id,
+          context.orgId,
+          params.name,
+          params.description || null,
+          params.document_type || 'REUNION_STANDARD',
+          params.storage_url,
+          params.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          params.active !== false,
+          context.userId || null
+        ]
+      );
+      return res.rows[0];
+    });
+  }
+
+  async listTemplates(context: TenantContext): Promise<DbDocumentTemplate[]> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT * FROM document_templates ORDER BY created_at DESC;`
+      );
+      return res.rows;
+    });
+  }
+
+  async getTemplate(context: TenantContext, templateId: string): Promise<DbDocumentTemplate | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT * FROM document_templates WHERE id = $1 LIMIT 1;`,
+        [templateId]
+      );
+      return res.rows[0] || null;
+    });
+  }
+
+  async updateTemplate(
+    context: TenantContext,
+    templateId: string,
+    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
+  ): Promise<DbDocumentTemplate> {
+    return withTenantContext(this.pool, context, async client => {
+      const current = await this.getTemplate(context, templateId);
+      if (!current) throw new Error('Template introuvable');
+
+      const name = updates.name ?? current.name;
+      const desc = updates.description ?? current.description;
+      const type = updates.document_type ?? current.document_type;
+      const active = updates.active ?? current.active;
+
+      const res = await client.query(
+        `UPDATE document_templates
+         SET name = $1, description = $2, document_type = $3, active = $4, updated_at = NOW()
+         WHERE id = $5
+         RETURNING *;`,
+        [name, desc, type, active, templateId]
+      );
+      return res.rows[0];
     });
   }
 }

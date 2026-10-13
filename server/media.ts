@@ -5,9 +5,7 @@ export const ALLOWED_MEDIA: Record<string, string[]> = {
   'audio/webm': ['webm', 'weba'],
   'audio/ogg': ['ogg', 'oga', 'opus'],
   'audio/mpeg': ['mp3'],
-  'audio/mp4': ['m4a', 'mp4'],
-  'video/webm': ['webm'],
-  'video/mp4': ['mp4']
+  'audio/mp4': ['m4a', 'mp4']
 };
 
 const MIME_ALIASES: Record<string, string> = {
@@ -28,8 +26,8 @@ export function isAllowedMime(mime?: string): boolean {
   return Boolean(ALLOWED_MEDIA[normalizeMime(mime)]);
 }
 
-export function captureModeForMime(mime: string): 'audio' | 'video' {
-  return normalizeMime(mime).startsWith('video/') ? 'video' : 'audio';
+export function captureModeForMime(_mime: string): 'audio' {
+  return 'audio';
 }
 
 export function extensionForMime(mime: string): string {
@@ -59,13 +57,13 @@ export function containerMatchesMime(container: Container | null, mime: string):
   const m = normalizeMime(mime);
   switch (container) {
     case 'webm':
-      return m === 'audio/webm' || m === 'video/webm';
+      return m === 'audio/webm';
     case 'ogg':
       return m === 'audio/ogg';
     case 'mp3':
       return m === 'audio/mpeg';
     case 'mp4':
-      return m === 'audio/mp4' || m === 'video/mp4';
+      return m === 'audio/mp4';
     default:
       return false;
   }

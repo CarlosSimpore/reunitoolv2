@@ -73,7 +73,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
     }
 
     if (activeTab === 'audio' && !file) {
-      setError('Veuillez sélectionner un fichier audio ou vidéo à téléverser.');
+      setError('Veuillez sélectionner un fichier audio à téléverser.');
       return;
     }
 
@@ -296,7 +296,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg,.webm"
+                      accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
                       className="hidden"
                       onChange={handleFileSelect}
                     />
@@ -312,10 +312,10 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                       <div className="space-y-1">
                         <UploadCloud className="w-6 h-6 text-neutral-400 mx-auto" />
                         <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                          Glissez-déposez votre enregistrement ici
+                          Glissez-déposez votre enregistrement audio ici
                         </p>
                         <p className="text-[11px] text-neutral-400">
-                          MP3, WAV, M4A, OGG, WEBM, MP4 jusqu'à 250 MB
+                          MP3, M4A, OGG, WEBM jusqu'à 250 MB
                         </p>
                       </div>
                     )}

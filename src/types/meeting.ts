@@ -97,9 +97,9 @@ export interface ProcessingJob {
 
 export interface Meeting {
   id: string;
-  /** Reunitool meeting id sent to n8n; n8n writes it to NocoDB `session_id`. */
+  /** Reunitool canonical meeting id sent to n8n (session_id). */
   session_id?: string;
-  /** Generic external id (legacy tl;dv id is mapped here by the server adapter). */
+  /** Generic external id. */
   external_meeting_id?: string;
   title: string;
   /** ISO date (YYYY-MM-DD) or '' when unknown. */
@@ -129,7 +129,24 @@ export interface Meeting {
   recording_url?: string;
   source?: MeetingSource;
   capture_mode?: CaptureMode;
-  /** True when the meeting was submitted to n8n but no NocoDB record exists yet. */
+  /** Document template assigned to this meeting */
+  document_template_id?: string;
+  template?: {
+    id: string;
+    name: string;
+    document_type: string;
+    storage_url: string;
+  };
+  /** Attached files (audio, photos, documents) strictly bound to this meeting */
+  files?: {
+    id: string;
+    nom_fichier: string;
+    type_fichier: string;
+    storage_url: string;
+    taille_octets?: number;
+    mime_type?: string;
+    created_at: string;
+  }[];
   is_pending?: boolean;
   submitted_at?: string;
   error_message?: string;

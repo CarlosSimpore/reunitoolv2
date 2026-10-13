@@ -20,11 +20,14 @@ import {
   Users,
   ShieldCheck,
   ChevronRight,
-  Video,
   Printer,
   FileDown,
   Edit3,
-  Save
+  Save,
+  Paperclip,
+  Trash2,
+  Upload,
+  File
 } from 'lucide-react';
 import { Meeting, Recommendation, SpeakerSegment } from '../../types/meeting';
 
@@ -43,13 +46,109 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   onShare,
   onToggleActionStatus
 }) => {
-  const [activeTab, setActiveTab] = useState<'summary' | 'transcript' | 'decisions' | 'actions'>('summary');
+  const [activeTab, setActiveTab] = useState<'summary' | 'transcript' | 'decisions' | 'actions' | 'attachments'>('summary');
   const [transcriptSearch, setTranscriptSearch] = useState('');
   const [speakerFilter, setSpeakerFilter] = useState<string>('all');
   const [copiedDecisionId, setCopiedDecisionId] = useState<string | null>(null);
   const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
+
+  // Attachments and Document Template State
+  const [meetingFiles, setMeetingFiles] = useState<any[]>(meeting.files || []);
+  const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(meeting.document_template_id || '');
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [processingStatus, setProcessingStatus] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    fetch(`/api/meetings/${meeting.id}/files`, { credentials: 'include' })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data?.files) setMeetingFiles(data.files);
+      })
+      .catch(() => {});
+
+    fetch('/api/templates', { credentials: 'include' })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data?.templates) setAvailableTemplates(data.templates);
+      })
+      .catch(() => {});
+  }, [meeting.id]);
+
+  const handleUploadMeetingFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || !e.target.files[0]) return;
+    const f = e.target.files[0];
+    setIsUploadingFile(true);
+    const form = new FormData();
+    form.append('file', f);
+    form.append('type_fichier', f.type.startsWith('image/') ? 'photo_note' : 'document_reference');
+
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}/files`, {
+        method: 'POST',
+        credentials: 'include',
+        body: form
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMeetingFiles(prev => [...prev, data.attachment]);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsUploadingFile(false);
+    }
+  };
+
+  const handleDeleteMeetingFile = async (fileId: string) => {
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}/files/${fileId}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      if (res.ok) {
+        setMeetingFiles(prev => prev.filter(f => f.id !== fileId));
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleTriggerProcess = async () => {
+    setProcessingStatus('Envoi en cours vers n8n...');
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}/process`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+      if (res.ok) {
+        setProcessingStatus('Séance transmise avec succès au pipeline n8n !');
+      } else {
+        const err = await res.json();
+        setProcessingStatus(`Erreur : ${err.error || 'Échec de transmission'}`);
+      }
+    } catch {
+      setProcessingStatus('Erreur de connexion');
+    }
+  };
+
+  const handleSaveTemplate = async () => {
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ document_template_id: selectedTemplateId || null })
+      });
+      if (res.ok) {
+        alert('Modèle de document mis à jour avec succès.');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   // Module 4 §6.1 Compte Rendu Editor & Versions state
   const [isEditingCr, setIsEditingCr] = useState(false);
@@ -170,9 +269,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               )}
               <span aria-hidden="true">·</span>
               <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-                {meeting.capture_mode === 'video' || meeting.source === 'video_recording'
-                  ? 'Video recording'
-                  : meeting.source === 'transcript_import'
+                {meeting.source === 'transcript_import'
                   ? 'Transcript import'
                   : 'Audio recording'}
               </span>
@@ -308,28 +405,26 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             {meeting.recommendations.length}
           </span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('attachments')}
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+            activeTab === 'attachments'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+          }`}
+        >
+          <Paperclip className="w-3.5 h-3.5" />
+          <span>Fichiers & Modèle</span>
+          <span className="px-1.5 py-0.2 rounded font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+            {meetingFiles.length}
+          </span>
+        </button>
       </div>
 
       {/* Tab 1: Summary */}
       {activeTab === 'summary' && (
         <div className="space-y-6">
-          {/* Video Recording Preview (when video mode) */}
-          {(meeting.capture_mode === 'video' || meeting.source === 'video_recording') && (
-            <div className="bg-neutral-900 text-white rounded-xl overflow-hidden border border-neutral-800 p-6 flex flex-col items-center justify-center text-center space-y-3 min-h-[180px]">
-              <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center">
-                <Video className="w-6 h-6 text-indigo-400" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-white">Video recording capture</h3>
-                <p className="text-xs text-neutral-400 max-w-md">
-                  Enregistrement vidéo de la réunion et du partage d'écran capturé par l'extension et acheminé au pipeline.
-                </p>
-              </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                720p 15fps · WebM (VP8/VP9)
-              </span>
-            </div>
-          )}
 
           {/* Executive Summary & Compte Rendu Editor (Module 4 §6.1) */}
           <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
@@ -761,6 +856,179 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 5: Attachments & Document Template */}
+      {activeTab === 'attachments' && (
+        <div className="space-y-6">
+          {/* Document Template Selection */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Modèle de Document Assigné</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Le gabarit ministériel appliqué pour structurer la transcription et le compte rendu officiel.
+                </p>
+              </div>
+
+              <button
+                onClick={handleSaveTemplate}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Enregistrer le modèle</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <select
+                value={selectedTemplateId}
+                onChange={e => setSelectedTemplateId(e.target.value)}
+                className="flex-1 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg p-2.5 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="">Gabarit standard (Cabinet & Synthèse générale)</option>
+                {availableTemplates.map(tpl => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.nom} ({tpl.type_reunion || 'Général'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Files & Attachments */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Pièces Jointes & Notes de Séance</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Documents préparatoires, ordres du jour, ou photos de paperboard rattachés exclusivement à cette réunion.
+                </p>
+              </div>
+
+              <label className="cursor-pointer px-3 py-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 rounded-lg border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 transition-colors">
+                {isUploadingFile ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>Ajouter un fichier</span>
+                <input
+                  type="file"
+                  onChange={handleUploadMeetingFile}
+                  disabled={isUploadingFile}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {/* Audio player if audio recording exists */}
+            {(meeting.recording_url || meetingFiles.some(f => f.type_fichier === 'audio_source' || f.mime_type?.startsWith('audio/'))) && (
+              <div className="p-3 bg-neutral-50 dark:bg-neutral-800/60 rounded-lg border border-neutral-200 dark:border-neutral-700 space-y-2">
+                <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 flex items-center gap-1.5">
+                  <Play className="w-3.5 h-3.5 text-indigo-600" /> Enregistrement Audio de la Séance
+                </span>
+                <audio
+                  controls
+                  className="w-full h-8"
+                  src={
+                    meeting.recording_url ||
+                    (() => {
+                      const audioF = meetingFiles.find(f => f.type_fichier === 'audio_source' || f.mime_type?.startsWith('audio/'));
+                      return audioF ? `/api/meetings/${meeting.id}/files/${audioF.id}` : '';
+                    })()
+                  }
+                />
+              </div>
+            )}
+
+            {/* Files list */}
+            <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+              {meetingFiles.length === 0 ? (
+                <div className="py-8 text-center text-xs text-neutral-400">
+                  Aucun document ou note rattaché pour le moment.
+                </div>
+              ) : (
+                meetingFiles.map(file => (
+                  <div
+                    key={file.id}
+                    className="py-3 flex items-center justify-between group first:pt-0 last:pb-0"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center shrink-0">
+                        <File className="w-4 h-4 text-neutral-500" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-neutral-900 dark:text-white truncate">
+                          {file.nom_fichier}
+                        </p>
+                        <p className="text-[11px] text-neutral-400 flex items-center gap-2">
+                          <span className="capitalize">{file.type_fichier?.replace('_', ' ')}</span>
+                          {file.taille_octets && (
+                            <>
+                              <span>·</span>
+                              <span>{(file.taille_octets / 1024).toFixed(1)} KB</span>
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={`/api/meetings/${meeting.id}/files/${file.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-1.5 text-neutral-400 hover:text-indigo-600 rounded-md transition-colors"
+                        title="Télécharger"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        onClick={() => handleDeleteMeetingFile(file.id)}
+                        className="p-1.5 text-neutral-400 hover:text-red-600 rounded-md transition-colors"
+                        title="Supprimer la pièce jointe"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Trigger Pipeline processing */}
+          <div className="bg-indigo-50/50 dark:bg-neutral-900 border border-indigo-100 dark:border-neutral-800 rounded-xl p-6 shadow-xs flex items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                Transmettre au pipeline de transcription n8n
+              </h3>
+              <p className="text-xs text-neutral-500 mt-0.5">
+                Envoie l'audio, les notes et le gabarit sélectionné au webhook n8n pour transcription Whisper et génération de synthèse.
+              </p>
+              {processingStatus && (
+                <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-2">
+                  {processingStatus}
+                </p>
+              )}
+            </div>
+
+            <button
+              onClick={handleTriggerProcess}
+              className="px-4 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors shrink-0 shadow-xs flex items-center gap-2"
+            >
+              <span>Lancer le traitement</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}

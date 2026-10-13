@@ -86,6 +86,15 @@ export class RecordingStore {
     });
   }
 
+  async addChunk(sessionId: string, chunkIndex: number, chunkBlob: Blob): Promise<void> {
+    return this.saveChunk(sessionId, chunkIndex, chunkBlob);
+  }
+
+  async getAssembledBlob(sessionId: string): Promise<Blob> {
+    const res = await this.assembleRecording(sessionId);
+    return res.blob;
+  }
+
   async assembleRecording(sessionId: string, fallbackMime?: string): Promise<{ blob: Blob; mimeType: string; captureMode: 'audio' | 'video' }> {
     const db = await this.dbPromise;
     const meta = await this.getSessionMeta(sessionId);

@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   LayoutDashboard,
   CalendarDays,
@@ -8,7 +7,8 @@ import {
   Settings,
   Chrome,
   Sun,
-  Moon
+  Moon,
+  LogOut
 } from 'lucide-react';
 
 export type NavigationTab =
@@ -25,6 +25,14 @@ interface SidebarProps {
   pendingActionsCount: number;
   isDark: boolean;
   onToggleTheme: () => void;
+  user?: {
+    nom: string;
+    prenom: string;
+    email: string;
+    role: string;
+    organisation_id: string;
+  };
+  onLogout?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -32,7 +40,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   pendingActionsCount,
   isDark,
-  onToggleTheme
+  onToggleTheme,
+  user,
+  onLogout
 }) => {
   const workspaceItems = [
     { id: 'home', label: 'Accueil', icon: LayoutDashboard },
@@ -143,23 +153,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* User / Workspace Footer */}
-      <div className="p-3 border-t border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/40 dark:bg-neutral-900/60">
+      <div className="p-3 border-t border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/40 dark:bg-neutral-900/60 flex items-center justify-between gap-2">
         <div
           onClick={() => onSelectTab('settings')}
-          className="flex items-center gap-3 p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors"
+          className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors min-w-0 flex-1"
         >
-          <div className="w-8 h-8 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-semibold text-xs flex items-center justify-center shrink-0">
-            US
+          <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-xs flex items-center justify-center shrink-0">
+            {user ? `${user.prenom?.[0] || ''}${user.nom?.[0] || ''}`.toUpperCase() : 'US'}
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-neutral-900 dark:text-white truncate">
-              Utilisateur Système
+              {user ? `${user.prenom} ${user.nom}` : 'Utilisateur Système'}
             </p>
-            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 truncate">
-              Cabinet / RLS Actif
+            <p className="text-[10px] text-neutral-400 dark:text-neutral-500 truncate">
+              {user?.role === 'super_admin'
+                ? 'Super Admin'
+                : user?.role === 'directeur_cabinet'
+                ? 'Directeur de Cabinet'
+                : user?.role === 'charge_mission'
+                ? 'Chargé de mission'
+                : user?.role === 'agent'
+                ? 'Agent'
+                : 'Session Active'}
             </p>
           </div>
         </div>
+
+        {onLogout && (
+          <button
+            onClick={onLogout}
+            title="Se déconnecter"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </aside>
   );

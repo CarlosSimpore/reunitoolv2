@@ -9,6 +9,11 @@ let fallbackInstance: FallbackMeetingRepository | null = null;
 export async function initDatabaseRepository(): Promise<IMeetingRepository> {
   if (repositoryInstance) return repositoryInstance;
 
+  const isProd = process.env.NODE_ENV === 'production';
+  if (isProd && !process.env.DATABASE_URL) {
+    throw new Error('[REUNItool Database] Fatal: DATABASE_URL is required in production mode (silent fallback disabled).');
+  }
+
   const pool = getDatabasePool();
   if (pool) {
     try {
@@ -23,6 +28,9 @@ export async function initDatabaseRepository(): Promise<IMeetingRepository> {
         client.release();
       }
     } catch (err: any) {
+      if (isProd) {
+        throw new Error(`[REUNItool Database] Fatal: PostgreSQL connection failed in production: ${err?.message || err}`);
+      }
       console.warn('[REUNItool Database] PostgreSQL connection error:', err?.message || err);
       console.warn('[REUNItool Database] Falling back to high-fidelity In-Memory / Local Repository');
     }

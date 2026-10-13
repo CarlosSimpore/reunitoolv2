@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { JsonFile, sha256 } from './json-file';
+import type { UserRole } from './db/types';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -10,6 +11,9 @@ export interface ExtensionToken {
   id: string;
   tokenHash: string;
   label: string;
+  orgId: string;
+  userId: string;
+  role: UserRole;
   createdAt: string;
   expiresAt: string;
   lastUsedAt?: string;
@@ -21,6 +25,9 @@ export type PublicExtensionToken = Omit<ExtensionToken, 'tokenHash'>;
 interface PairingCode {
   codeHash: string;
   expiresAt: number;
+  orgId: string;
+  userId: string;
+  role: UserRole;
 }
 
 function normalizeCode(code: string): string {
@@ -29,10 +36,10 @@ function normalizeCode(code: string): string {
 
 /**
  * Extension pairing:
- *  1. the web app asks for a short-lived one-time pairing code (10 min);
+ *  1. the web app asks for a short-lived one-time pairing code (10 min), bound to caller's org/user;
  *  2. the extension exchanges it for a random token (30 days, revocable);
  *  3. only the SHA-256 of the token is stored server-side.
- * The token is never the n8n or NocoDB secret.
+ * The token derives tenant context directly, preventing header spoofing.
  */
 export class TokenStore {
   private readonly file: JsonFile<{ tokens: ExtensionToken[] }>;
@@ -48,12 +55,30 @@ export class TokenStore {
     this.file.write({ tokens: this.tokens });
   }
 
-  createPairingCode(now = Date.now()): { code: string; expiresAt: string } {
+  private toPublic(record: ExtensionToken): PublicExtensionToken {
+    const { tokenHash: _omit, ...rest } = record;
+    return rest;
+  }
+
+  createPairingCode(
+    tenant?: { orgId: string; userId: string; role: UserRole },
+    now = Date.now()
+  ): { code: string; expiresAt: string } {
     this.codes = this.codes.filter(c => c.expiresAt > now);
     let raw = '';
     for (let i = 0; i < 8; i++) raw += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
     const expiresAt = now + CODE_TTL_MS;
-    this.codes.push({ codeHash: sha256(raw), expiresAt });
+    const orgId = tenant?.orgId || '11111111-1111-1111-1111-111111111111';
+    const userId = tenant?.userId || '22222222-2222-2222-2222-222222222222';
+    const role = tenant?.role || 'directeur_cabinet';
+
+    this.codes.push({
+      codeHash: sha256(raw),
+      expiresAt,
+      orgId,
+      userId,
+      role
+    });
     return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt: new Date(expiresAt).toISOString() };
   }
 
@@ -61,6 +86,7 @@ export class TokenStore {
     const hash = sha256(normalizeCode(code));
     const index = this.codes.findIndex(c => c.codeHash === hash && c.expiresAt > now);
     if (index === -1) return null;
+    const pairing = this.codes[index];
     this.codes.splice(index, 1); // one-time use
 
     const token = `rtx_${crypto.randomBytes(32).toString('base64url')}`;
@@ -68,6 +94,9 @@ export class TokenStore {
       id: crypto.randomBytes(4).toString('hex'),
       tokenHash: sha256(token),
       label: label.slice(0, 80) || 'Chrome extension',
+      orgId: pairing.orgId,
+      userId: pairing.userId,
+      role: pairing.role,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + TOKEN_TTL_MS).toISOString()
     };
@@ -76,7 +105,7 @@ export class TokenStore {
     return { token, record: this.toPublic(record) };
   }
 
-  validate(token: string | undefined, now = Date.now()): PublicExtensionToken | null {
+  validate(token: string | undefined, now = Date.now()): ExtensionToken | null {
     if (!token || !token.startsWith('rtx_')) return null;
     const hash = sha256(token);
     const record = this.tokens.find(t => t.tokenHash === hash);
@@ -86,7 +115,7 @@ export class TokenStore {
       record.lastUsedAt = new Date(now).toISOString();
       this.persist();
     }
-    return this.toPublic(record);
+    return record;
   }
 
   list(): PublicExtensionToken[] {
@@ -99,10 +128,5 @@ export class TokenStore {
     record.revokedAt = new Date().toISOString();
     this.persist();
     return true;
-  }
-
-  private toPublic(t: ExtensionToken): PublicExtensionToken {
-    const { tokenHash: _ignored, ...rest } = t;
-    return rest;
   }
 }

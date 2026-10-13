@@ -8,6 +8,7 @@ import { MyActionsView } from './components/views/MyActionsView';
 import { DocumentsView } from './components/views/DocumentsView';
 import { ExtensionInstallView } from './components/views/ExtensionInstallView';
 import { SettingsView } from './components/views/SettingsView';
+import { LoginView } from './components/views/LoginView';
 import { CommandPalette } from './components/modals/CommandPalette';
 import { UploadMeetingModal } from './components/modals/UploadMeetingModal';
 import { RecordMeetingModal } from './components/modals/RecordMeetingModal';
@@ -20,6 +21,8 @@ import { UPCOMING_MEETINGS } from './services/demo-data';
 const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo';
 
 export default function App() {
+  const [currentUser, setCurrentUser] = useState<any | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<NavigationTab>('home');
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
@@ -30,6 +33,38 @@ export default function App() {
       return false;
     }
   });
+
+  // Check authenticated session
+  const checkAuth = async () => {
+    setIsAuthLoading(true);
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentUser(data.user);
+      } else {
+        setCurrentUser(null);
+      }
+    } catch {
+      setCurrentUser(null);
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setCurrentUser(null);
+    }
+  };
+
+  useEffect(() => {
+    checkAuth();
+  }, []);
 
   // Modal triggers
   const [isCommandOpen, setIsCommandOpen] = useState(false);
@@ -45,8 +80,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadMeetings();
-  }, []);
+    if (currentUser) {
+      loadMeetings();
+    }
+  }, [currentUser]);
 
   // Sync dark class on <html>
   useEffect(() => {
@@ -135,6 +172,27 @@ export default function App() {
     }
   };
 
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen w-screen flex items-center justify-center bg-neutral-50 dark:bg-neutral-950">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs text-neutral-500 font-medium">Authentification REUNItool...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginView
+        onLoginSuccess={user => {
+          setCurrentUser(user);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans selection:bg-indigo-500/20 selection:text-indigo-600">
       {/* Sidebar Navigation */}
@@ -147,6 +205,8 @@ export default function App() {
         pendingActionsCount={pendingActionsCount}
         isDark={isDark}
         onToggleTheme={toggleTheme}
+        user={currentUser}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Area */}
@@ -214,6 +274,7 @@ export default function App() {
 
               {currentTab === 'settings' && (
                 <SettingsView
+                  user={currentUser}
                   onResetData={handleResetData}
                   onNavigateToExtension={() => setCurrentTab('extension')}
                 />

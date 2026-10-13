@@ -100,7 +100,6 @@
   var timerSeconds = 0;
   var createdMeetingId = null;
   var lastFailedSessionId = null;
-  var selectedCaptureMode = "audio";
   var stateIdle = document.getElementById("state-idle");
   var stateRecording = document.getElementById("state-recording");
   var stateUploading = document.getElementById("state-uploading");
@@ -115,11 +114,6 @@
   var uploadPercentEl = document.getElementById("upload-percent");
   var uploadBarFillEl = document.getElementById("upload-bar-fill");
   var failedErrorMsgEl = document.getElementById("failed-error-msg");
-  var cardModeAudio = document.getElementById("card-mode-audio");
-  var cardModeVideo = document.getElementById("card-mode-video");
-  var radioAudio = document.getElementById("radio-audio");
-  var radioVideo = document.getElementById("radio-video");
-  var consentBox = document.getElementById("consent-box");
   var btnStart = document.getElementById("btn-start");
   var btnStop = document.getElementById("btn-stop");
   var btnOpenApp = document.getElementById("btn-open-app");
@@ -149,24 +143,6 @@
     const s = (sec % 60).toString().padStart(2, "0");
     return `${m}:${s}`;
   }
-  function updateModeUI(mode) {
-    selectedCaptureMode = mode;
-    if (mode === "audio") {
-      cardModeAudio.classList.add("active");
-      cardModeVideo.classList.remove("active");
-      radioAudio.checked = true;
-      radioVideo.checked = false;
-      consentBox.classList.remove("video");
-      consentBox.textContent = "Audio only recording captures tab sound. Participants will be heard in the transcript.";
-    } else {
-      cardModeVideo.classList.add("active");
-      cardModeAudio.classList.remove("active");
-      radioVideo.checked = true;
-      radioAudio.checked = false;
-      consentBox.classList.add("video");
-      consentBox.innerHTML = 'Audio + video recording captures the visible content and sound of this meeting tab. Make sure participants are informed when required.<br><span style="font-size:10px; opacity:0.9; margin-top:3px; display:inline-block;">Session vid\xE9o MVP limit\xE9e \xE0 15 min maximum.</span>';
-    }
-  }
   async function refreshPairingStatus() {
     const data = await chrome.storage.sync.get(["reunitool_api_url", "reunitool_pairing_token"]);
     const apiUrl = data.reunitool_api_url || "http://localhost:3001";
@@ -188,9 +164,6 @@
         lastFailedSessionId = message.sessionId || null;
         failedErrorMsgEl.textContent = message.error || "\xC9chec de transmission vers Reunitool";
         showState("failed");
-      }
-      if (message.type === "RECORDING_AUTO_STOPPED") {
-        alert(message.reason || "Enregistrement vid\xE9o arr\xEAt\xE9.");
       }
     });
     toggleSettings.addEventListener("click", () => {
@@ -223,29 +196,12 @@
       }
     });
     await refreshPairingStatus();
-    const saved = await chrome.storage.local.get(["reunitool_capture_mode"]);
-    if (saved.reunitool_capture_mode === "video") {
-      updateModeUI("video");
-    } else {
-      updateModeUI("audio");
-    }
-    cardModeAudio.addEventListener("click", () => {
-      updateModeUI("audio");
-      chrome.storage.local.set({ reunitool_capture_mode: "audio" });
-    });
-    cardModeVideo.addEventListener("click", () => {
-      updateModeUI("video");
-      chrome.storage.local.set({ reunitool_capture_mode: "video" });
-    });
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || !tab.id) return;
     activeTabId = tab.id;
     chrome.runtime.sendMessage({ type: "GET_RECORDING_STATE" }, (response) => {
       if (response?.isRecording) {
-        if (response.captureMode) {
-          selectedCaptureMode = response.captureMode;
-        }
-        recModePillEl.textContent = selectedCaptureMode === "video" ? "Audio + Video" : "Audio only";
+        if (recModePillEl) recModePillEl.textContent = "Audio";
         showState("recording");
         startTimer();
         return;
@@ -292,12 +248,12 @@
       );
       if (!proceed) return;
     }
-    recModePillEl.textContent = selectedCaptureMode === "video" ? "Audio + Video" : "Audio only";
+    if (recModePillEl) recModePillEl.textContent = "Audio";
     chrome.runtime.sendMessage(
       {
         type: "START_RECORDING",
         tabId: activeTabId,
-        captureMode: selectedCaptureMode,
+        captureMode: "audio",
         metadata: currentMeetingMetadata
       },
       (res) => {
