@@ -713,12 +713,48 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     return this.sessions.delete(tokenHash);
   }
 
+  async revokeUserSessions(userId: string): Promise<boolean> {
+    let deleted = false;
+    for (const [hash, session] of this.sessions.entries()) {
+      if (session.user_id === userId) {
+        this.sessions.delete(hash);
+        deleted = true;
+      }
+    }
+    return deleted;
+  }
+
+  async updateUserPassword(userId: string, passwordHash: string): Promise<boolean> {
+    const user = this.users.get(userId);
+    if (!user) return false;
+    user.password_hash = passwordHash;
+    return true;
+  }
+
+  async updateUserRole(context: TenantContext, userId: string, role: UserRole): Promise<boolean> {
+    const user = this.users.get(userId);
+    if (!user || user.organisation_id !== context.orgId) return false;
+    user.role = role;
+    return true;
+  }
+
+  async getOrganisation(orgId: string): Promise<DbOrganisation | null> {
+    return this.organisations.get(orgId) || null;
+  }
+
+  async updateOrganisationRetention(orgId: string, days: number): Promise<boolean> {
+    const org = this.organisations.get(orgId);
+    if (!org) return false;
+    org.audio_retention_days = days;
+    return true;
+  }
+
   // Meeting Attachments
   async addFichierSession(
     context: TenantContext,
     params: {
       reunion_id: string;
-      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
+      type_fichier: DbFichierSession['type_fichier'];
       nom_fichier: string;
       storage_url: string;
       taille_octets?: number;
@@ -799,6 +835,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       storage_url: string;
       mime_type: string;
       active?: boolean;
+      version?: number;
     }
   ): Promise<DbDocumentTemplate> {
     const id = crypto.randomUUID();
@@ -812,7 +849,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       storage_url: params.storage_url,
       mime_type: params.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       active: params.active !== false,
-      version: 1,
+      version: params.version || 1,
       created_by: context.userId,
       created_at: now,
       updated_at: now
@@ -844,6 +881,21 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.description !== undefined) t.description = updates.description;
     if (updates.document_type !== undefined) t.document_type = updates.document_type;
     if (updates.active !== undefined) t.active = updates.active;
+    t.updated_at = new Date().toISOString();
+    return t;
+  }
+
+  async createTemplateVersion(
+    context: TenantContext,
+    templateId: string,
+    params: { storage_url: string; mime_type?: string; version?: number }
+  ): Promise<DbDocumentTemplate> {
+    const t = this.templates.get(templateId);
+    if (!t || t.organisation_id !== context.orgId) throw new Error('Template introuvable');
+    const nextVersion = params.version !== undefined ? params.version : (t.version || 1) + 1;
+    t.storage_url = params.storage_url;
+    if (params.mime_type) t.mime_type = params.mime_type;
+    t.version = nextVersion;
     t.updated_at = new Date().toISOString();
     return t;
   }

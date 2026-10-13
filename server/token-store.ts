@@ -129,4 +129,19 @@ export class TokenStore {
     this.persist();
     return true;
   }
+
+  revokeTokensForUser(userId: string): number {
+    let count = 0;
+    const now = new Date().toISOString();
+    for (const record of this.tokens) {
+      if (record.userId === userId && !record.revokedAt) {
+        record.revokedAt = now;
+        count++;
+      }
+    }
+    if (count > 0) {
+      this.persist();
+    }
+    return count;
+  }
 }

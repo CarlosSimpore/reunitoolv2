@@ -169,7 +169,10 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   const audioFile = meetingFiles.find(f => f.type_fichier === 'audio_source' || f.type_fichier === 'audio' || f.mime_type?.startsWith('audio/'));
   const audioSrc = meeting.recording_url || (audioFile ? `/api/meetings/${meeting.id}/files/${audioFile.id}` : null);
 
-  const assignedTemplateName = availableTemplates.find(t => t.id === selectedTemplateId)?.nom || meeting.template?.name || 'Gabarit standard';
+  const currentTemplate = availableTemplates.find(t => t.id === selectedTemplateId) || (meeting.template?.id ? availableTemplates.find(t => t.id === meeting.template?.id) : null);
+  const assignedTemplateName = currentTemplate
+    ? `${currentTemplate.nom || currentTemplate.name}${currentTemplate.version ? ` — version ${currentTemplate.version}` : ''}`
+    : (meeting.template?.name ? `${meeting.template.name}` : 'Aucun modèle sélectionné');
 
   const handleUploadMeetingFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || !e.target.files[0]) return;
@@ -178,7 +181,8 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
     const form = new FormData();
     form.append('file', f);
     form.append('type_fichier', uploadCategory);
-    form.append('inclure_ia', 'true');
+    // Security preference: only audio and photos default to true; documents default to false
+    form.append('inclure_ia', uploadCategory === 'photo_note' ? 'true' : 'false');
 
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/files`, {
@@ -450,7 +454,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               </span>
               <span aria-hidden="true">·</span>
               <span className="text-neutral-600 dark:text-neutral-400">
-                Organisateur : <strong>{meeting.organizer || meeting.president || 'Carlos Simpore'}</strong>
+                Organisateur : <strong>{meeting.organizer || meeting.president || 'Non renseigné'}</strong>
               </span>
             </div>
           </div>
@@ -802,13 +806,13 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               <div>
                 <span className="text-neutral-400">Organisateur : </span>
                 <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {meeting.organizer || meeting.president || 'Carlos Simpore'}
+                  {meeting.organizer || meeting.president || 'Non renseigné'}
                 </span>
               </div>
               <div>
                 <span className="text-neutral-400">Secrétaire de séance : </span>
                 <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {meeting.secretary || 'Éléonore Vance'}
+                  {meeting.secretary || 'Non renseigné'}
                 </span>
               </div>
               <div>
@@ -1187,10 +1191,14 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 onChange={e => setSelectedTemplateId(e.target.value)}
                 className="flex-1 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg p-2.5 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
               >
-                <option value="">Gabarit standard (Cabinet & Synthèse générale)</option>
+                <option value="">
+                  {availableTemplates.length === 0
+                    ? 'Aucun modèle disponible'
+                    : 'Modèle par défaut de l\'organisation'}
+                </option>
                 {availableTemplates.map(tpl => (
                   <option key={tpl.id} value={tpl.id}>
-                    {tpl.nom} ({tpl.type_reunion || 'Général'})
+                    {tpl.nom} {tpl.version ? `(v${tpl.version})` : ''} - {tpl.type_reunion || 'Général'}
                   </option>
                 ))}
               </select>
@@ -1286,17 +1294,24 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
                     <div className="flex items-center gap-3">
                       {/* Toggle Inclure IA button */}
-                      <button
-                        onClick={() => handleToggleIncludeIa(file.id, file.inclure_ia)}
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors flex items-center gap-1.5 ${
-                          file.inclure_ia !== false
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border-neutral-200 dark:border-neutral-700'
-                        }`}
-                        title="Définir si ce document doit être analysé lors du traitement IA"
-                      >
-                        <span>Transmis à l'IA : {file.inclure_ia !== false ? 'Oui' : 'Non'}</span>
-                      </button>
+                      <div className="flex flex-col items-end">
+                        <button
+                          onClick={() => handleToggleIncludeIa(file.id, file.inclure_ia)}
+                          className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors flex items-center gap-1.5 ${
+                            file.inclure_ia === true
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border-neutral-200 dark:border-neutral-700'
+                          }`}
+                          title="Définir si ce document doit être analysé lors du traitement IA"
+                        >
+                          <span>Utiliser pour l’analyse IA : {file.inclure_ia === true ? 'Activé' : 'Inactif'}</span>
+                        </button>
+                        {file.inclure_ia === true && (
+                          <span className="text-[10px] text-neutral-400 mt-0.5">
+                            Ce fichier sera transmis au moteur d’analyse.
+                          </span>
+                        )}
+                      </div>
 
                       <a
                         href={`/api/meetings/${meeting.id}/files/${file.id}`}

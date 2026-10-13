@@ -1,7 +1,7 @@
 // server/db/types.ts
 // Domain and database entity types for REUNItool multi-tenant PostgreSQL
 
-export type UserRole = 'super_admin' | 'directeur_cabinet' | 'charge_mission' | 'agent';
+export type UserRole = 'super_admin' | 'directeur_cabinet' | 'gestionnaire' | 'charge_mission' | 'auditeur' | 'agent';
 
 export interface TenantContext {
   orgId: string;
@@ -21,6 +21,7 @@ export type Capability =
   | 'template.manage'
   | 'template.assign'
   | 'user.manage'
+  | 'audit.read'
   | 'kanban.update';
 
 export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
@@ -33,6 +34,11 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'template.assign',
     'kanban.update'
   ],
+  auditeur: [
+    'meeting.read',
+    'template.read',
+    'audit.read'
+  ],
   charge_mission: [
     'meeting.create',
     'meeting.read',
@@ -40,6 +46,17 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'attachment.add',
     'attachment.remove',
     'template.read',
+    'template.assign',
+    'kanban.update'
+  ],
+  gestionnaire: [
+    'meeting.create',
+    'meeting.read',
+    'meeting.edit',
+    'attachment.add',
+    'attachment.remove',
+    'template.read',
+    'template.manage',
     'template.assign',
     'kanban.update'
   ],
@@ -54,6 +71,7 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'template.read',
     'template.manage',
     'template.assign',
+    'audit.read',
     'kanban.update'
   ],
   super_admin: [
@@ -68,6 +86,7 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'template.manage',
     'template.assign',
     'user.manage',
+    'audit.read',
     'kanban.update'
   ]
 };
@@ -84,6 +103,7 @@ export interface DbOrganisation {
   secteur?: string;
   quota_heures_mensuel: number;
   google_drive_folder_id?: string;
+  audio_retention_days?: number | null;
   created_at: string;
 }
 
@@ -162,7 +182,7 @@ export interface DbReunion {
 export interface DbFichierSession {
   id: string;
   reunion_id: string;
-  type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
+  type_fichier: 'audio_source' | 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
   nom_fichier: string;
   storage_url: string;
   taille_octets?: number;
@@ -184,7 +204,16 @@ export type AuditEventType =
   | 'cr_validated'
   | 'template_changed'
   | 'action_updated'
-  | 'document_downloaded';
+  | 'document_downloaded'
+  | 'login_success'
+  | 'login_failed'
+  | 'logout'
+  | 'session_revoked'
+  | 'password_changed'
+  | 'user_created'
+  | 'user_disabled'
+  | 'role_changed'
+  | 'retention_changed';
 
 export interface DbAuditEvent {
   id: string;

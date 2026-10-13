@@ -18,8 +18,19 @@ export interface ServerConfig {
   maxUploadBytes: number;
   /** Max size of one chunked batch. */
   maxBatchBytes: number;
-  /** Allowed chrome-extension:// origins. Empty = any chrome-extension origin (token still required). */
+  /** Allowed chrome-extension:// origins. In production, must be explicitly specified (no wildcard). */
   allowedExtensionOrigins: string[];
+  /** Storage driver: 'local' in dev/test, 's3' in production */
+  storageDriver: 'local' | 's3';
+  storageBucket?: string;
+  storageEndpoint?: string;
+  storageAccessKey?: string;
+  storageSecretKey?: string;
+  storageRegion?: string;
+  storageForcePathStyle?: boolean;
+  publicAppUrl?: string;
+  /** Dev auth bypass: only allowed when NODE_ENV !== 'production' AND ALLOW_DEV_AUTH_BYPASS=true */
+  allowDevAuthBypass: boolean;
 }
 
 export function isPlaceholder(value?: string): boolean {
@@ -33,6 +44,14 @@ function mb(value: string | undefined, fallbackMb: number): number {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): ServerConfig {
   const clean = (v?: string) => (isPlaceholder(v) ? undefined : v);
+  const isProd = env.NODE_ENV === 'production';
+  const rawOrigins = (env.EXTENSION_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  const storageDriver = (env.STORAGE_DRIVER || (isProd ? 's3' : 'local')).toLowerCase() === 's3' ? 's3' : 'local';
+
   return {
     port: Number(env.PORT) || 3001,
     dataDir: path.resolve(cwd, env.DATA_DIR || 'data'),
@@ -49,9 +68,56 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     defaultTenantRole: (env.DEFAULT_USER_ROLE as any) || 'directeur_cabinet',
     maxUploadBytes: mb(env.MAX_UPLOAD_MB, 300),
     maxBatchBytes: mb(env.MAX_BATCH_MB, 25),
-    allowedExtensionOrigins: (env.EXTENSION_ORIGINS || '')
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean)
+    allowedExtensionOrigins: rawOrigins,
+    storageDriver,
+    storageBucket: clean(env.STORAGE_BUCKET),
+    storageEndpoint: clean(env.STORAGE_ENDPOINT),
+    storageAccessKey: clean(env.STORAGE_ACCESS_KEY),
+    storageSecretKey: clean(env.STORAGE_SECRET_KEY),
+    storageRegion: clean(env.STORAGE_REGION) || 'eu-west-3',
+    storageForcePathStyle: env.STORAGE_FORCE_PATH_STYLE !== 'false',
+    publicAppUrl: clean(env.PUBLIC_APP_URL),
+    allowDevAuthBypass: !isProd && env.ALLOW_DEV_AUTH_BYPASS === 'true'
   };
+}
+
+/**
+ * Validates that all production invariants are satisfied.
+ * Throws descriptive startup error if any required configuration is missing.
+ */
+export function validateProductionConfig(config: ServerConfig, env: NodeJS.ProcessEnv = process.env): void {
+  if (env.NODE_ENV !== 'production') return;
+
+  const errors: string[] = [];
+
+  if (!config.databaseUrl) {
+    errors.push('DATABASE_URL is missing (PostgreSQL is required in production)');
+  }
+  if (!config.n8nWebhookUrl) {
+    errors.push('N8N_MEETING_WEBHOOK_URL is missing (n8n pipeline endpoint is required in production)');
+  }
+  if (!config.n8nWebhookSecret) {
+    errors.push('N8N_WEBHOOK_SECRET is missing (outbound intake authentication is required in production)');
+  }
+  if (!config.n8nCallbackSecret) {
+    errors.push('N8N_CALLBACK_SECRET is missing (inbound callback authentication is required in production)');
+  }
+  if (!config.publicAppUrl && !env.PUBLIC_APP_URL) {
+    errors.push('PUBLIC_APP_URL is missing (public application URL is required in production)');
+  }
+  if (config.storageDriver === 'local') {
+    errors.push('STORAGE_DRIVER=local is not permitted in production. Must configure STORAGE_DRIVER=s3 with valid S3/MinIO bucket');
+  } else if (config.storageDriver === 's3' && (!config.storageBucket || !config.storageAccessKey || !config.storageSecretKey)) {
+    errors.push('STORAGE_BUCKET, STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are required when STORAGE_DRIVER=s3');
+  }
+
+  // If chrome extension origins are present, verify no wildcard
+  if (config.allowedExtensionOrigins.some(origin => origin.includes('*') || origin === 'chrome-extension://')) {
+    errors.push('EXTENSION_ORIGINS must not contain wildcards in production (must be exact chrome-extension://<id>)');
+  }
+
+  if (errors.length > 0) {
+    const msg = `[REUNItool Production Startup Failure]\n` + errors.map(e => `  - ${e}`).join('\n');
+    throw new Error(msg);
+  }
 }

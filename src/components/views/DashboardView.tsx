@@ -35,14 +35,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateToActions,
   onNavigateToDocuments
 }) => {
-  const pendingActionsTotal = meetings.reduce(
-    (acc, m) => acc + m.recommendations.filter(r => r.status !== 'done').length,
-    0
-  );
+  const now = new Date();
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+  const todayStr = now.toISOString().split('T')[0];
 
-  const completedMeetingsCount = meetings.filter(m => m.status === 'completed').length;
-  const processingMeetingsCount = meetings.filter(m =>
-    ['uploading', 'processing', 'transcribing', 'analyzing', 'generating_document'].includes(m.status)
+  const meetingsThisMonth = meetings.filter(m => {
+    if (!m.date) return false;
+    const d = new Date(m.date);
+    return !isNaN(d.getTime()) && d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+  }).length;
+
+  const meetingsToReview = meetings.filter(m =>
+    m.statut === 'A_REVISER' || m.status === 'processing' || m.status === 'uploading'
+  ).length;
+
+  const overdueActionsCount = meetings.reduce((acc, m) => {
+    const overdue = (m.recommendations || []).filter(r => {
+      if (r.status === 'done') return false;
+      if (!r.due_date) return false;
+      return r.due_date < todayStr;
+    });
+    return acc + overdue.length;
+  }, 0);
+
+  const validatedReportsCount = meetings.filter(m =>
+    m.statut === 'VALIDE' || m.status === 'completed'
   ).length;
 
   const renderPlatformBadge = (platform: MeetingPlatform) => {
@@ -126,23 +144,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Metrics Bar (Tabular Figures) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div
           onClick={onNavigateToMeetings}
           className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
         >
           <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Séances enregistrées
+            Réunions ce mois
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
-              {meetings.length}
+              {meetingsThisMonth}
             </span>
-            {processingMeetingsCount > 0 && (
-              <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-                ({processingMeetingsCount} en cours)
-              </span>
-            )}
+            <span className="text-xs text-neutral-400">séances</span>
+          </div>
+        </div>
+
+        <div
+          onClick={onNavigateToMeetings}
+          className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
+        >
+          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+            À réviser
+          </div>
+          <div className="flex items-baseline gap-2 mt-2">
+            <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
+              {meetingsToReview}
+            </span>
+            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+              en attente
+            </span>
           </div>
         </div>
 
@@ -151,13 +182,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
         >
           <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Actions en attente
+            Actions en retard
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
-              {pendingActionsTotal}
+              {overdueActionsCount}
             </span>
-            <span className="text-xs text-neutral-400">à traiter</span>
+            <span className={`text-xs font-medium ${overdueActionsCount > 0 ? 'text-red-600 dark:text-red-400' : 'text-neutral-400'}`}>
+              {overdueActionsCount > 0 ? 'échéance dépassée' : 'à jour'}
+            </span>
           </div>
         </div>
 
@@ -166,14 +199,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
         >
           <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-            Comptes rendus et documents
+            Comptes rendus validés
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-bold font-mono tracking-tight text-neutral-900 dark:text-white tabular-nums">
-              {completedMeetingsCount}
+              {validatedReportsCount}
             </span>
             <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-              Comptes rendus disponibles
+              disponibles
             </span>
           </div>
         </div>

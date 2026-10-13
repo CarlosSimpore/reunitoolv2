@@ -90,10 +90,17 @@ export interface IMeetingRepository {
   listUsers(context: TenantContext): Promise<DbUtilisateur[]>;
   updateUserStatus(context: TenantContext, userId: string, actif: boolean): Promise<boolean>;
 
-  // Sessions
+  // Sessions & Auth
   createSession(userId: string, tokenHash: string, expiresAt: string): Promise<DbSession>;
   getSessionWithUser(tokenHash: string): Promise<{ session: DbSession; user: DbUtilisateur; org: DbOrganisation } | null>;
   deleteSession(tokenHash: string): Promise<boolean>;
+  revokeUserSessions(userId: string): Promise<boolean>;
+  updateUserPassword(userId: string, passwordHash: string): Promise<boolean>;
+  updateUserRole(context: TenantContext, userId: string, role: UserRole): Promise<boolean>;
+
+  // Organisation
+  getOrganisation(orgId: string): Promise<DbOrganisation | null>;
+  updateOrganisationRetention(orgId: string, days: number): Promise<boolean>;
 
   updateReunion(
     context: TenantContext,
@@ -106,7 +113,7 @@ export interface IMeetingRepository {
     context: TenantContext,
     params: {
       reunion_id: string;
-      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
+      type_fichier: DbFichierSession['type_fichier'];
       nom_fichier: string;
       storage_url: string;
       taille_octets?: number;
@@ -134,6 +141,7 @@ export interface IMeetingRepository {
       storage_url: string;
       mime_type: string;
       active?: boolean;
+      version?: number;
     }
   ): Promise<DbDocumentTemplate>;
   listTemplates(context: TenantContext): Promise<DbDocumentTemplate[]>;
@@ -142,6 +150,11 @@ export interface IMeetingRepository {
     context: TenantContext,
     templateId: string,
     updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
+  ): Promise<DbDocumentTemplate>;
+  createTemplateVersion(
+    context: TenantContext,
+    templateId: string,
+    params: { storage_url: string; mime_type?: string; version?: number }
   ): Promise<DbDocumentTemplate>;
 
   // Kanban Tasks
@@ -870,6 +883,42 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     return (res.rowCount || 0) > 0;
   }
 
+  async revokeUserSessions(userId: string): Promise<boolean> {
+    const res = await this.pool.query(`DELETE FROM sessions WHERE user_id = $1;`, [userId]);
+    return (res.rowCount || 0) > 0;
+  }
+
+  async updateUserPassword(userId: string, passwordHash: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE utilisateurs SET password_hash = $1, updated_at = NOW() WHERE id = $2;`,
+      [passwordHash, userId]
+    );
+    return (res.rowCount || 0) > 0;
+  }
+
+  async updateUserRole(context: TenantContext, userId: string, role: UserRole): Promise<boolean> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `UPDATE utilisateurs SET role = $1, updated_at = NOW() WHERE id = $2;`,
+        [role, userId]
+      );
+      return (res.rowCount || 0) > 0;
+    });
+  }
+
+  async getOrganisation(orgId: string): Promise<DbOrganisation | null> {
+    const res = await this.pool.query(`SELECT * FROM organisations WHERE id = $1 LIMIT 1;`, [orgId]);
+    return res.rows[0] || null;
+  }
+
+  async updateOrganisationRetention(orgId: string, days: number): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE organisations SET audio_retention_days = $1 WHERE id = $2;`,
+      [days, orgId]
+    );
+    return (res.rowCount || 0) > 0;
+  }
+
   // Meeting Attachments
   async addFichierSession(
     context: TenantContext,
@@ -970,14 +1019,15 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       storage_url: string;
       mime_type: string;
       active?: boolean;
+      version?: number;
     }
   ): Promise<DbDocumentTemplate> {
     return withTenantContext(this.pool, context, async client => {
       const id = crypto.randomUUID();
       const res = await client.query(
         `INSERT INTO document_templates (
-          id, organisation_id, name, description, document_type, storage_url, mime_type, active, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          id, organisation_id, name, description, document_type, storage_url, mime_type, active, version, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         RETURNING *;`,
         [
           id,
@@ -988,6 +1038,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           params.storage_url,
           params.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           params.active !== false,
+          params.version || 1,
           context.userId || null
         ]
       );
@@ -1034,6 +1085,28 @@ export class PostgresMeetingRepository implements IMeetingRepository {
          WHERE id = $5
          RETURNING *;`,
         [name, desc, type, active, templateId]
+      );
+      return res.rows[0];
+    });
+  }
+
+  async createTemplateVersion(
+    context: TenantContext,
+    templateId: string,
+    params: { storage_url: string; mime_type?: string; version?: number }
+  ): Promise<DbDocumentTemplate> {
+    return withTenantContext(this.pool, context, async client => {
+      const current = await this.getTemplate(context, templateId);
+      if (!current) throw new Error('Template introuvable');
+      const nextVersion = params.version !== undefined ? params.version : (current.version || 1) + 1;
+      const mime = params.mime_type || current.mime_type;
+
+      const res = await client.query(
+        `UPDATE document_templates
+         SET storage_url = $1, mime_type = $2, version = $3, updated_at = NOW()
+         WHERE id = $4
+         RETURNING *;`,
+        [params.storage_url, mime, nextVersion, templateId]
       );
       return res.rows[0];
     });

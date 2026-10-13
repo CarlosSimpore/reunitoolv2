@@ -220,13 +220,13 @@ export const GoogleDocPreviewModal: React.FC<GoogleDocPreviewModalProps> = ({
               <div>
                 <p>Le Président de Séance</p>
                 <p className="font-semibold text-neutral-800 dark:text-neutral-200 mt-6">
-                  {meeting.president || meeting.organizer || 'Carlos Simpore'}
+                  {meeting.president || meeting.organizer || 'Non renseigné'}
                 </p>
               </div>
               <div className="text-right">
                 <p>La Secrétaire de Séance</p>
                 <p className="font-semibold text-neutral-800 dark:text-neutral-200 mt-6">
-                  {meeting.secretary || 'Éléonore Vance'}
+                  {meeting.secretary || 'Non renseigné'}
                 </p>
               </div>
             </div>
