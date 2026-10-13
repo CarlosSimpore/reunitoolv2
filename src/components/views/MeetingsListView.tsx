@@ -13,7 +13,7 @@ import {
   Video,
   FileAudio
 } from 'lucide-react';
-import { Meeting, MeetingPlatform } from '../../types/meeting';
+import { Meeting, MeetingPlatform, getMeetingStatusLabel, getMeetingStatusBadgeClass } from '../../types/meeting';
 
 interface MeetingsListViewProps {
   meetings: Meeting[];
@@ -106,11 +106,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
 
   const renderSourceBadge = (meeting: Meeting) => {
     let label = 'Enregistrement audio';
-    if (meeting.source === 'video_recording' || meeting.capture_mode === 'video') {
-      label = 'Enregistrement vidéo';
-    } else if (meeting.source === 'imported_video') {
-      label = 'Vidéo importée';
-    } else if (meeting.source === 'imported_audio') {
+    if (meeting.source === 'imported_audio') {
       label = 'Audio importé';
     } else if (meeting.source === 'transcript_import') {
       label = 'Import transcription';
@@ -118,36 +114,20 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
       label = 'Enregistrement audio';
     }
 
-    const isVideo = label.includes('vidéo') || label.includes('Vidéo');
     return (
       <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-        {isVideo ? <Video className="w-2.5 h-2.5 text-indigo-500" /> : <FileAudio className="w-2.5 h-2.5 text-indigo-500" />}
+        <FileAudio className="w-2.5 h-2.5 text-indigo-500" />
         <span>{label}</span>
       </span>
     );
   };
 
-  const renderStatus = (status: Meeting['status']) => {
-    if (status === 'completed') {
-      return (
-        <span className="text-xs text-neutral-700 dark:text-neutral-300 flex items-center gap-1.5">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Disponible</span>
-        </span>
-      );
-    }
-    if (status === 'failed') {
-      return (
-        <span className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-          <AlertCircle className="w-3.5 h-3.5" />
-          <span>Échec</span>
-        </span>
-      );
-    }
+  const renderStatus = (status: string | undefined) => {
+    const label = getMeetingStatusLabel(status);
+    const badgeClass = getMeetingStatusBadgeClass(status);
     return (
-      <span className="text-xs text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
-        <Loader2 className="w-3 h-3 animate-spin" />
-        <span className="capitalize">{status.replace('_', ' ')}</span>
+      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}`}>
+        {label}
       </span>
     );
   };
@@ -172,7 +152,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
             <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Search meetings by title, summary, or participant..."
+              placeholder="Rechercher par titre, résumé ou participant..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-indigo-500"
@@ -303,7 +283,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
                     {/* Status */}
                     <td className="py-3.5 px-5 whitespace-nowrap text-right">
                       <div className="inline-flex justify-end">
-                        {renderStatus(meeting.status)}
+                        {renderStatus(meeting.statut || meeting.status)}
                       </div>
                     </td>
                   </tr>

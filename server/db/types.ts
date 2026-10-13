@@ -117,6 +117,11 @@ export interface DbDocumentTemplate {
   storage_url: string;
   mime_type: string;
   active: boolean;
+  version: number;
+  nom?: string;
+  type_reunion?: string;
+  contenu_markdown?: string;
+  est_defaut?: boolean;
   created_by?: string;
   created_at: string;
   updated_at: string;
@@ -127,7 +132,9 @@ export type ReunionStatut =
   | 'EN_ATTENTE_IA'
   | 'TRAITEMENT_IA'
   | 'A_REVISER'
+  | 'EN_VALIDATION'
   | 'VALIDE'
+  | 'ARCHIVE'
   | 'REJETE'
   | 'ECHEC_IA';
 
@@ -155,12 +162,39 @@ export interface DbReunion {
 export interface DbFichierSession {
   id: string;
   reunion_id: string;
-  type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+  type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
   nom_fichier: string;
   storage_url: string;
   taille_octets?: number;
   mime_type?: string;
+  inclure_ia?: boolean;
   created_by?: string;
+  created_at: string;
+}
+
+export type AuditEventType =
+  | 'meeting_created'
+  | 'audio_added'
+  | 'attachment_added'
+  | 'attachment_deleted'
+  | 'attachment_updated'
+  | 'processing_started'
+  | 'ai_result_received'
+  | 'cr_edited'
+  | 'cr_validated'
+  | 'template_changed'
+  | 'action_updated'
+  | 'document_downloaded';
+
+export interface DbAuditEvent {
+  id: string;
+  reunion_id?: string;
+  organisation_id: string;
+  utilisateur_id?: string;
+  utilisateur_nom?: string;
+  type_action: AuditEventType;
+  description: string;
+  details?: Record<string, any>;
   created_at: string;
 }
 

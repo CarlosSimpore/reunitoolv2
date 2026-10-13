@@ -30,11 +30,19 @@ interface SettingsUser {
   organisation_nom?: string;
 }
 
+export type SettingsSection =
+  | 'profile'
+  | 'organization'
+  | 'users'
+  | 'templates'
+  | 'integrations'
+  | 'security';
+
 interface SettingsViewProps {
   user?: SettingsUser | null;
   onResetData: () => void;
-  onNavigateToExtension: () => void;
-  defaultTab?: 'profile' | 'organization' | 'capture' | 'integrations' | 'templates' | 'users';
+  onNavigateToExtension?: () => void;
+  defaultTab?: SettingsSection;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -43,7 +51,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onNavigateToExtension,
   defaultTab = 'profile'
 }) => {
-  const [activeSection, setActiveSection] = useState<'profile' | 'organization' | 'capture' | 'integrations' | 'templates' | 'users'>(defaultTab);
+  const [activeSection, setActiveSection] = useState<SettingsSection>(defaultTab);
+
+  // Audit logs state
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+
+  const fetchAuditLogs = async () => {
+    setIsLoadingAudit(true);
+    try {
+      const res = await fetch('/api/audit?limit=50', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setAuditLogs(data.events || []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoadingAudit(false);
+    }
+  };
 
   // Profile data from authenticated session
   const userName = user ? `${user.prenom} ${user.nom}` : 'Utilisateur Connecté';
@@ -203,6 +230,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (activeSection === 'users') {
       fetchUsers();
     }
+    if (activeSection === 'security') {
+      fetchAuditLogs();
+    }
   }, [activeSection]);
 
   // Client-side preferences persisted in localStorage
@@ -319,16 +349,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Tabs */}
       <div className="flex border-b border-neutral-200 dark:border-neutral-800 gap-6 text-xs font-medium overflow-x-auto">
         {[
-          { id: 'profile', label: 'Profil', icon: User },
-          { id: 'organization', label: 'Organisation', icon: Building },
-          { id: 'capture', label: 'Préférences de capture', icon: Radio },
-          { id: 'integrations', label: 'Intégrations', icon: Puzzle },
-          ...(['super_admin', 'directeur_cabinet'].includes(userRole)
-            ? [{ id: 'templates', label: 'Modèles de documents', icon: FileText }]
-            : []),
+          { id: 'profile' as const, label: 'Profil', icon: User },
+          { id: 'organization' as const, label: 'Organisation', icon: Building },
           ...(userRole === 'super_admin'
-            ? [{ id: 'users', label: 'Gestion Utilisateurs', icon: Users }]
-            : [])
+            ? [{ id: 'users' as const, label: 'Utilisateurs', icon: Users }]
+            : []),
+          ...(['super_admin', 'directeur_cabinet'].includes(userRole)
+            ? [{ id: 'templates' as const, label: 'Modèles de documents', icon: FileText }]
+            : []),
+          { id: 'integrations' as const, label: 'Intégrations', icon: Puzzle },
+          { id: 'security' as const, label: 'Sécurité & Audit', icon: Shield }
         ].map(tab => {
           const Icon = tab.icon;
           const isActive = activeSection === tab.id;
@@ -403,8 +433,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="pt-2 flex items-center gap-2 text-xs text-neutral-500">
             <Info className="w-4 h-4 text-neutral-400 shrink-0" />
-            <span>L'édition de profil utilisateur sera disponible avec l'annuaire ministériel (SSO).</span>
+            <span>L'édition de profil utilisateur sera synchronisée avec l'annuaire ministériel (SSO).</span>
           </div>
+
+          <form onSubmit={handleSaveCapturePrefs} className="pt-4 border-t border-neutral-100 dark:border-neutral-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-neutral-900 dark:text-white uppercase tracking-wider">
+                Préférences locales de capture
+              </h3>
+              {prefSavedMessage && (
+                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  Préférences enregistrées
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Langue de transcription préférée
+                </label>
+                <select
+                  value={language}
+                  onChange={e => setLanguage(e.target.value)}
+                  className="w-full sm:w-64 h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                >
+                  <option value="fr">Français (France / Afrique de l'Ouest)</option>
+                  <option value="en">English (US / UK)</option>
+                  <option value="auto">Détection automatique</option>
+                </select>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoOpen}
+                    onChange={e => setAutoOpen(e.target.checked)}
+                    className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span className="text-neutral-700 dark:text-neutral-300">
+                    Ouvrir automatiquement le détail de la séance après enregistrement
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={audioOnly}
+                    onChange={e => setAudioOnly(e.target.checked)}
+                    className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span className="text-neutral-700 dark:text-neutral-300">
+                    Mode Audio seul par défaut (recommandé pour réduire l'empreinte réseau)
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
+              >
+                Enregistrer les préférences
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -443,74 +538,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </div>
-      )}
-
-      {/* Meeting Capture Preferences (Real localStorage save) */}
-      {activeSection === 'capture' && (
-        <form onSubmit={handleSaveCapturePrefs} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              Préférences locales de capture
-            </h2>
-            {prefSavedMessage && (
-              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                Préférences enregistrées
-              </span>
-            )}
-          </div>
-
-          <div className="space-y-4 text-xs">
-            <div>
-              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Langue de transcription préférée
-              </label>
-              <select
-                value={language}
-                onChange={e => setLanguage(e.target.value)}
-                className="w-full sm:w-64 h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
-              >
-                <option value="fr">Français (France / Afrique de l'Ouest)</option>
-                <option value="en">English (US / UK)</option>
-                <option value="auto">Détection automatique Whisper</option>
-              </select>
-            </div>
-
-            <div className="space-y-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={autoOpen}
-                  onChange={e => setAutoOpen(e.target.checked)}
-                  className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span className="text-neutral-700 dark:text-neutral-300">
-                  Ouvrir automatiquement le détail de la séance après upload
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={audioOnly}
-                  onChange={e => setAudioOnly(e.target.checked)}
-                  className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span className="text-neutral-700 dark:text-neutral-300">
-                  Mode Audio seul par défaut (recommandé pour réduire l'empreinte réseau)
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
-            >
-              Enregistrer les préférences
-            </button>
-          </div>
-        </form>
       )}
 
       {/* Truthful Integrations Section */}
@@ -641,15 +668,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Capte les réunions Meet, Zoom et Teams en flux audio double ou audio+vidéo.
+                  Capte les réunions Meet, Zoom et Teams en flux audio haute fidélité (son de l'onglet + micro local mixés).
                 </p>
-                <button
-                  type="button"
-                  onClick={onNavigateToExtension}
-                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline pt-1 block"
-                >
-                  Voir le guide d'installation →
-                </button>
               </div>
 
               {/* 5. Google Drive & Docs */}
@@ -729,6 +749,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Aucun code actif. Cliquez sur "Générer un code" lorsque vous souhaitez associer un nouveau navigateur.
               </p>
             )}
+          </div>
+
+          {/* Guide d'installation de l'Extension Chrome */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
+            <h3 className="text-xs font-semibold text-neutral-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
+              <Chrome className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              Installation de l'Extension Chrome Manifest V3
+            </h3>
+            <ol className="list-decimal list-inside space-y-2 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+              <li>Ouvrez Google Chrome et accédez à <code className="font-mono text-[11px] bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-neutral-800 dark:text-neutral-200">chrome://extensions/</code></li>
+              <li>Activez le bouton <strong>Mode développeur</strong> en haut à droite.</li>
+              <li>Cliquez sur <strong>Charger l'extension non empaquetée</strong> et sélectionnez le dossier <code className="font-mono text-[11px] bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-neutral-800 dark:text-neutral-200">chrome-extension</code> du projet.</li>
+              <li>Cliquez sur l'icône REUNItool dans Chrome, saisissez le code généré ci-dessus et validez l'association.</li>
+            </ol>
           </div>
 
           {/* Reset Demo Data Card - STRICTLY visible only in demo mode */}
@@ -1038,6 +1072,106 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       >
                         {u.actif ? 'Actif' : 'Inactif'}
                       </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Security & Audit Section */}
+      {activeSection === 'security' && (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  Posture de Sécurité & Conformité
+                </h2>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                  Garanties d'intégrité, chiffrement souverain et isolation cryptographique multi-tenant.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                RLS Actif & Vérifié
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+              <div className="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-1">
+                <p className="text-[11px] font-medium text-neutral-500">Isolation des données</p>
+                <p className="text-xs font-semibold text-neutral-900 dark:text-white">PostgreSQL RLS strict</p>
+                <p className="text-[10px] text-neutral-400">Cloisonnement au niveau base par organisation_id</p>
+              </div>
+              <div className="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-1">
+                <p className="text-[11px] font-medium text-neutral-500">Chiffrement des mots de passe</p>
+                <p className="text-xs font-semibold text-neutral-900 dark:text-white">Argon2id v19</p>
+                <p className="text-[10px] text-neutral-400">m=64Mo, t=3 passes, p=4 parallélisme</p>
+              </div>
+              <div className="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-1">
+                <p className="text-[11px] font-medium text-neutral-500">Authentification API</p>
+                <p className="text-xs font-semibold text-neutral-900 dark:text-white">Cookie HttpOnly / SHA-256</p>
+                <p className="text-[10px] text-neutral-400">Zéro token d'accès stocké en clair</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Audit Trail */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  Journal d'audit ministériel ({auditLogs.length})
+                </h3>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Traçabilité des actions, validations officielles et modifications de comptes rendus.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchAuditLogs}
+                className="px-2.5 py-1 text-xs text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded flex items-center gap-1 border border-neutral-200 dark:border-neutral-700"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLoadingAudit ? 'animate-spin' : ''}`} />
+                <span>Actualiser</span>
+              </button>
+            </div>
+
+            {isLoadingAudit ? (
+              <p className="text-xs text-neutral-400 py-6 text-center">Chargement du journal d'audit...</p>
+            ) : auditLogs.length === 0 ? (
+              <p className="text-xs text-neutral-400 py-6 text-center">Aucun événement d'audit enregistré.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
+                {auditLogs.map((log: any) => (
+                  <div key={log.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <div className="flex items-start gap-2.5">
+                      <span className="font-mono text-[10px] text-neutral-400 shrink-0 pt-0.5">
+                        {new Date(log.created_at).toLocaleDateString()} {new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <div>
+                        <p className="font-medium text-neutral-900 dark:text-white">
+                          {log.description}
+                        </p>
+                        {log.reunion_titre && (
+                          <p className="text-[11px] text-neutral-400">
+                            Séance : {log.reunion_titre}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 self-start sm:self-auto pl-16 sm:pl-0">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+                        {log.type_action}
+                      </span>
+                      {log.utilisateur_nom && (
+                        <span className="text-[10px] text-neutral-500 font-medium">
+                          {log.utilisateur_nom}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}

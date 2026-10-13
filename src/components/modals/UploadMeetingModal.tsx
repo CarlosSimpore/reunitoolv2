@@ -84,7 +84,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
 
     setIsProcessing(true);
     setProgressPercent(15);
-    setCurrentStep('Initialisation du transfert vers n8n...');
+    setCurrentStep('Initialisation du transfert...');
 
     try {
       if (activeTab === 'audio' && file) {
@@ -124,7 +124,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
         }, 1000);
       }
     } catch (err: any) {
-      setError(err?.message || 'Erreur lors de l\'envoi vers n8n.');
+      setError(err?.message || 'Erreur lors du transfert des données.');
       setIsProcessing(false);
     }
   };
@@ -149,7 +149,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
               Importer une séance
             </h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-              Transféré au webhook n8n pour transcription et analyse.
+              Téléversement sécurisé pour transcription et analyse.
             </p>
           </div>
           <button
@@ -173,7 +173,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
               }`}
             >
               <FileAudio className="w-3.5 h-3.5" />
-              <span>Fichier Audio / Vidéo</span>
+              <span>Fichier Audio</span>
             </button>
             <button
               onClick={() => setActiveTab('transcript')}
@@ -202,7 +202,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                   {currentStep || 'Traitement en cours...'}
                 </h4>
                 <p className="text-xs text-neutral-500">
-                  Transmis au proxy local et pris en charge par le workflow n8n.
+                  Prise en charge sécurisée par le moteur de traitement IA.
                 </p>
               </div>
 
@@ -350,7 +350,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                   className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
                 >
                   <UploadCloud className="w-3.5 h-3.5" />
-                  <span>Envoyer au pipeline n8n</span>
+                  <span>Lancer le traitement</span>
                 </button>
               </div>
             </form>

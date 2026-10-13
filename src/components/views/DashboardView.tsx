@@ -14,7 +14,7 @@ import {
   Sparkles,
   ExternalLink
 } from 'lucide-react';
-import { Meeting, UpcomingMeeting, MeetingPlatform } from '../../types/meeting';
+import { Meeting, UpcomingMeeting, MeetingPlatform, getMeetingStatusLabel, getMeetingStatusBadgeClass } from '../../types/meeting';
 
 interface DashboardViewProps {
   meetings: Meeting[];
@@ -87,11 +87,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const renderSourceBadge = (meeting: Meeting) => {
     let label = 'Enregistrement audio';
-    if (meeting.source === 'video_recording' || meeting.capture_mode === 'video') {
-      label = 'Enregistrement vidéo';
-    } else if (meeting.source === 'imported_video') {
-      label = 'Vidéo importée';
-    } else if (meeting.source === 'imported_audio') {
+    if (meeting.source === 'imported_audio') {
       label = 'Audio importé';
     } else if (meeting.source === 'transcript_import') {
       label = 'Import transcription';
@@ -99,36 +95,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       label = 'Enregistrement audio';
     }
 
-    const isVideo = label.includes('vidéo') || label.includes('Vidéo');
     return (
       <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-        {isVideo ? <Video className="w-2.5 h-2.5 text-indigo-500" /> : <FileAudio className="w-2.5 h-2.5 text-indigo-500" />}
+        <FileAudio className="w-2.5 h-2.5 text-indigo-500" />
         <span>{label}</span>
       </span>
     );
   };
 
-  const renderStatus = (status: Meeting['status']) => {
-    if (status === 'completed') {
-      return (
-        <span className="text-xs text-neutral-600 dark:text-neutral-300 flex items-center gap-1">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>Disponible</span>
-        </span>
-      );
-    }
-    if (status === 'failed') {
-      return (
-        <span className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
-          <AlertCircle className="w-3.5 h-3.5" />
-          <span>Échec</span>
-        </span>
-      );
-    }
+  const renderStatus = (status: string | undefined) => {
+    const label = getMeetingStatusLabel(status);
+    const badgeClass = getMeetingStatusBadgeClass(status);
     return (
-      <span className="text-xs text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
-        <Loader2 className="w-3 h-3 animate-spin" />
-        <span className="capitalize">{status.replace('_', ' ')}</span>
+      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}`}>
+        {label}
       </span>
     );
   };
@@ -313,7 +293,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <>
                         <span className="text-neutral-300 dark:text-neutral-700">·</span>
                         <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                          Confidential
+                          Confidentiel
                         </span>
                       </>
                     )}
@@ -330,7 +310,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 {/* Right meta & status */}
                 <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 shrink-0 pt-2 sm:pt-0">
-                  {renderStatus(meeting.status)}
+                  {renderStatus(meeting.statut || meeting.status)}
 
                   {/* Participant Avatars */}
                   <div className="flex items-center -space-x-1.5 overflow-hidden">

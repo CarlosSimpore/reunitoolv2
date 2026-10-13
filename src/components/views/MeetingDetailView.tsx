@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -13,7 +13,6 @@ import {
   Search,
   Lock,
   Play,
-  Pause,
   Download,
   FileText,
   User,
@@ -21,15 +20,27 @@ import {
   ShieldCheck,
   ChevronRight,
   Printer,
-  FileDown,
   Edit3,
   Save,
   Paperclip,
   Trash2,
   Upload,
-  File
+  File,
+  History,
+  Sparkles,
+  ToggleLeft,
+  ToggleRight,
+  Layers,
+  ListTodo
 } from 'lucide-react';
-import { Meeting, Recommendation, SpeakerSegment } from '../../types/meeting';
+import {
+  Meeting,
+  Recommendation,
+  TranscriptSegment,
+  AuditEvent,
+  getMeetingStatusLabel,
+  getMeetingStatusBadgeClass
+} from '../../types/meeting';
 
 interface MeetingDetailViewProps {
   meeting: Meeting;
@@ -39,6 +50,35 @@ interface MeetingDetailViewProps {
   onToggleActionStatus: (meetingId: string, actionId: string) => void;
 }
 
+type DetailTab = 'overview' | 'cr' | 'transcript' | 'decisions' | 'actions' | 'attachments' | 'history';
+
+function getAuditEventBadge(type: string) {
+  switch (type) {
+    case 'meeting_created':
+      return { label: 'Création', color: 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800' };
+    case 'audio_added':
+      return { label: 'Audio', color: 'bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border-purple-200 dark:border-purple-800' };
+    case 'attachment_added':
+    case 'attachment_updated':
+    case 'attachment_deleted':
+      return { label: 'Pièce jointe', color: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800' };
+    case 'processing_started':
+      return { label: 'Traitement IA', color: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800' };
+    case 'ai_result_received':
+      return { label: 'Résultats IA', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' };
+    case 'cr_edited':
+      return { label: 'Compte rendu', color: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800' };
+    case 'cr_validated':
+      return { label: 'Validation officielle', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' };
+    case 'template_changed':
+      return { label: 'Gabarit', color: 'bg-slate-50 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700' };
+    case 'action_updated':
+      return { label: 'Action', color: 'bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300 border-orange-200 dark:border-orange-800' };
+    default:
+      return { label: type, color: 'bg-neutral-50 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700' };
+  }
+}
+
 export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   meeting,
   onBack,
@@ -46,22 +86,60 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   onShare,
   onToggleActionStatus
 }) => {
-  const [activeTab, setActiveTab] = useState<'summary' | 'transcript' | 'decisions' | 'actions' | 'attachments'>('summary');
+  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+
+  // Search & Filters
   const [transcriptSearch, setTranscriptSearch] = useState('');
   const [speakerFilter, setSpeakerFilter] = useState<string>('all');
   const [copiedDecisionId, setCopiedDecisionId] = useState<string | null>(null);
   const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(null);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [currentTimeSec, setCurrentTimeSec] = useState(0);
 
   // Attachments and Document Template State
   const [meetingFiles, setMeetingFiles] = useState<any[]>(meeting.files || []);
   const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(meeting.document_template_id || '');
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [uploadCategory, setUploadCategory] = useState<'photo_note' | 'document_reference' | 'agenda' | 'presentation'>('document_reference');
+
+  // Processing state
+  const [isProcessing, setIsProcessing] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
 
-  React.useEffect(() => {
+  // Agenda / Ordre du jour
+  const [ordreDuJour, setOrdreDuJour] = useState(meeting.ordre_du_jour || '');
+  const [isEditingAgenda, setIsEditingAgenda] = useState(false);
+  const [isSavingAgenda, setIsSavingAgenda] = useState(false);
+
+  // Compte Rendu Editor & Versions
+  const [isEditingCr, setIsEditingCr] = useState(false);
+  const [crSummary, setCrSummary] = useState(meeting.executive_summary || meeting.summary || '');
+  const [crVersion, setCrVersion] = useState(1);
+  const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.status === 'completed' || meeting.statut === 'VALIDE');
+  const [isSavingCr, setIsSavingCr] = useState(false);
+
+  // Actions list
+  const [actionsList, setActionsList] = useState<Recommendation[]>(meeting.recommendations || []);
+
+  // Audit Events
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+
+  const fetchAuditEvents = async () => {
+    setIsLoadingAudit(true);
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}/audit`, { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setAuditEvents(data.events || []);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoadingAudit(false);
+    }
+  };
+
+  useEffect(() => {
     fetch(`/api/meetings/${meeting.id}/files`, { credentials: 'include' })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
@@ -75,7 +153,23 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         if (data?.templates) setAvailableTemplates(data.templates);
       })
       .catch(() => {});
+
+    fetchAuditEvents();
   }, [meeting.id]);
+
+  useEffect(() => {
+    setActionsList(meeting.recommendations || []);
+  }, [meeting.recommendations]);
+
+  const hasAudio = Boolean(
+    meeting.recording_url ||
+    meetingFiles.some(f => f.type_fichier === 'audio_source' || f.type_fichier === 'audio' || f.mime_type?.startsWith('audio/'))
+  );
+
+  const audioFile = meetingFiles.find(f => f.type_fichier === 'audio_source' || f.type_fichier === 'audio' || f.mime_type?.startsWith('audio/'));
+  const audioSrc = meeting.recording_url || (audioFile ? `/api/meetings/${meeting.id}/files/${audioFile.id}` : null);
+
+  const assignedTemplateName = availableTemplates.find(t => t.id === selectedTemplateId)?.nom || meeting.template?.name || 'Gabarit standard';
 
   const handleUploadMeetingFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || !e.target.files[0]) return;
@@ -83,7 +177,8 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
     setIsUploadingFile(true);
     const form = new FormData();
     form.append('file', f);
-    form.append('type_fichier', f.type.startsWith('image/') ? 'photo_note' : 'document_reference');
+    form.append('type_fichier', uploadCategory);
+    form.append('inclure_ia', 'true');
 
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/files`, {
@@ -94,6 +189,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
       if (res.ok) {
         const data = await res.json();
         setMeetingFiles(prev => [...prev, data.attachment]);
+        fetchAuditEvents();
       }
     } catch (err) {
       console.error(err);
@@ -102,7 +198,28 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
     }
   };
 
+  const handleToggleIncludeIa = async (fileId: string, currentVal?: boolean) => {
+    const newVal = currentVal === false ? true : false;
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}/files/${fileId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ inclure_ia: newVal })
+      });
+      if (res.ok) {
+        setMeetingFiles(prev =>
+          prev.map(f => (f.id === fileId ? { ...f, inclure_ia: newVal } : f))
+        );
+        fetchAuditEvents();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const handleDeleteMeetingFile = async (fileId: string) => {
+    if (!confirm('Supprimer cette pièce jointe ?')) return;
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/files/${fileId}`, {
         method: 'DELETE',
@@ -110,6 +227,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
       });
       if (res.ok) {
         setMeetingFiles(prev => prev.filter(f => f.id !== fileId));
+        fetchAuditEvents();
       }
     } catch (err) {
       console.error(err);
@@ -117,20 +235,28 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   };
 
   const handleTriggerProcess = async () => {
-    setProcessingStatus('Envoi en cours vers n8n...');
+    if (!hasAudio) {
+      alert("Impossible de lancer le traitement : aucun enregistrement audio n'est rattaché à cette séance.");
+      return;
+    }
+    setIsProcessing(true);
+    setProcessingStatus('Transmission de la séance au traitement IA...');
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/process`, {
         method: 'POST',
         credentials: 'include'
       });
       if (res.ok) {
-        setProcessingStatus('Séance transmise avec succès au pipeline n8n !');
+        setProcessingStatus('Séance transmise avec succès au traitement IA. Les résultats seront consolidés automatiquement.');
+        fetchAuditEvents();
       } else {
         const err = await res.json();
         setProcessingStatus(`Erreur : ${err.error || 'Échec de transmission'}`);
       }
     } catch {
-      setProcessingStatus('Erreur de connexion');
+      setProcessingStatus('Erreur de connexion lors du traitement');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -144,18 +270,55 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
       });
       if (res.ok) {
         alert('Modèle de document mis à jour avec succès.');
+        fetchAuditEvents();
       }
     } catch (e) {
       console.error(e);
     }
   };
 
-  // Module 4 §6.1 Compte Rendu Editor & Versions state
-  const [isEditingCr, setIsEditingCr] = useState(false);
-  const [crSummary, setCrSummary] = useState(meeting.executive_summary || meeting.summary);
-  const [crVersion, setCrVersion] = useState(1);
-  const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.status === 'completed');
-  const [isSavingCr, setIsSavingCr] = useState(false);
+  const handleSaveAgenda = async () => {
+    setIsSavingAgenda(true);
+    try {
+      const res = await fetch(`/api/meetings/${meeting.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ ordre_du_jour: ordreDuJour })
+      });
+      if (res.ok) {
+        setIsEditingAgenda(false);
+        fetchAuditEvents();
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsSavingAgenda(false);
+    }
+  };
+
+  const handleToggleAction = async (actionId: string, currentStatus?: string) => {
+    const nextStatus = currentStatus === 'done' ? 'todo' : 'done';
+    const backendStatut = nextStatus === 'done' ? 'TERMINE' : 'A_FAIRE';
+
+    // Optimistic UI update
+    setActionsList(prev =>
+      prev.map(a => (a.id === actionId ? { ...a, status: nextStatus } : a))
+    );
+    onToggleActionStatus(meeting.id, actionId);
+
+    try {
+      await fetch(`/api/meetings/${meeting.id}/actions/${actionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ statut: backendStatut })
+      });
+      fetchAuditEvents();
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   const copyToClipboard = (text: string, id: string, type: 'decision' | 'transcript') => {
     navigator.clipboard.writeText(text);
@@ -192,18 +355,21 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   const renderPriorityBadge = (priority?: string) => {
     switch (priority) {
       case 'P1':
+      case 'P1-Critique':
         return (
           <span className="font-mono text-[11px] font-semibold text-red-600 dark:text-red-400">
             P1 · Urgent
           </span>
         );
       case 'P2':
+      case 'P2-Haute':
         return (
           <span className="font-mono text-[11px] font-medium text-amber-600 dark:text-amber-400">
             P2 · Normal
           </span>
         );
       case 'P3':
+      case 'P3-Moyenne':
         return (
           <span className="font-mono text-[11px] text-neutral-500">
             P3 · Moyen terme
@@ -214,37 +380,54 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
     }
   };
 
+  const canonicalStatus = meeting.statut || meeting.status;
+  const statusLabel = getMeetingStatusLabel(canonicalStatus);
+  const statusBadgeClass = getMeetingStatusBadgeClass(canonicalStatus);
+
   return (
     <div className="p-6 sm:p-8 max-w-5xl mx-auto space-y-6 animate-in fade-in duration-150">
-      {/* Back button & Breadcrumb */}
-      <div className="flex items-center justify-between">
+      {/* Back button & Confidentiality Warning */}
+      <div className="flex items-center justify-between gap-4">
         <button
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to meetings</span>
+          <span>Retour aux réunions</span>
         </button>
 
         <div className="flex items-center gap-2">
           {meeting.confidential && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-              <Lock className="w-3.5 h-3.5" />
-              <span>Confidentiel</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-900">
+              <Lock className="w-3 h-3" />
+              <span>Séance Confidentielle</span>
             </span>
           )}
         </div>
       </div>
 
-      {/* Meeting Header */}
-      <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 sm:p-7 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="space-y-2 min-w-0 flex-1">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white leading-tight">
-              {meeting.title}
-            </h1>
+      {/* Prominent Confidentiality Banner if confidential */}
+      {meeting.confidential && (
+        <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-semibold shadow-xs">
+          <Lock className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <span>Confidentiel · Accès restreint (Directeur de Cabinet & Super Administrateur)</span>
+        </div>
+      )}
 
-            {/* Quiet metadata line */}
+      {/* Meeting Central Header Card */}
+      <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 sm:p-7 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-2.5 min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white leading-tight">
+                {meeting.title}
+              </h1>
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadgeClass}`}>
+                {statusLabel}
+              </span>
+            </div>
+
+            {/* Clear metadata line */}
             <div className="flex items-center gap-2.5 flex-wrap text-xs text-neutral-500 dark:text-neutral-400">
               <span className="font-mono tabular-nums">{meeting.date}</span>
               {meeting.time && (
@@ -260,24 +443,39 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 </>
               )}
               <span aria-hidden="true">·</span>
-              <span className="capitalize">{meeting.platform.replace('_', ' ')}</span>
-              {meeting.channel && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{meeting.channel}</span>
-                </>
-              )}
+              <span className="capitalize">{meeting.platform?.replace('_', ' ') || 'Plateforme'}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-                {meeting.source === 'transcript_import'
-                  ? 'Transcript import'
-                  : 'Audio recording'}
+              <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                Modèle : {assignedTemplateName}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-neutral-600 dark:text-neutral-400">
+                Organisateur : <strong>{meeting.organizer || meeting.president || 'Carlos Simpore'}</strong>
               </span>
             </div>
           </div>
 
-          {/* Action buttons (Module 4 §6.1) */}
+          {/* Action buttons */}
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {/* Traiter la réunion button */}
+            <button
+              onClick={handleTriggerProcess}
+              disabled={!hasAudio || isProcessing}
+              title={hasAudio ? 'Lancer la transcription et l\'analyse automatique' : 'Aucun fichier audio rattaché à cette séance'}
+              className={`px-3.5 py-2 text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors ${
+                hasAudio
+                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 cursor-not-allowed border border-neutral-200 dark:border-neutral-700'
+              }`}
+            >
+              {isProcessing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>Traiter par l'IA</span>
+            </button>
+
             <button
               onClick={() => window.print()}
               className="px-3 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 bg-neutral-100 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:hover:bg-neutral-700 rounded-lg transition-colors flex items-center gap-1.5"
@@ -292,7 +490,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               className="px-3 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 bg-neutral-100 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:hover:bg-neutral-700 rounded-lg transition-colors flex items-center gap-1.5"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>Share</span>
+              <span>Partager</span>
             </button>
 
             {meeting.document_url && (
@@ -307,128 +505,334 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 <ExternalLink className="w-3 h-3 text-indigo-200" />
               </a>
             )}
-
-            {!isOfficialLocked && (
-              <button
-                onClick={async () => {
-                  try {
-                    await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ lockOfficial: true, synthese_executive: crSummary })
-                    });
-                    setIsOfficialLocked(true);
-                    alert('Version officielle verrouillée et archivée avec succès.');
-                  } catch {
-                    setIsOfficialLocked(true);
-                  }
-                }}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
-                title="Archiver la version, dater et signer le compte rendu"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Valider & Verrouiller Officiel</span>
-              </button>
-            )}
           </div>
         </div>
+
+        {/* Processing notification banner if active */}
+        {processingStatus && (
+          <div className="p-3 bg-indigo-50 dark:bg-indigo-950/40 rounded-lg border border-indigo-200 dark:border-indigo-800 text-xs font-medium text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>{processingStatus}</span>
+          </div>
+        )}
 
         {/* Participants strip */}
         <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between text-xs text-neutral-500 flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-3.5 h-3.5 text-neutral-400" />
             <span className="font-medium text-neutral-700 dark:text-neutral-300">
-              Participants ({meeting.participants.length}) :
+              Participants ({meeting.participants?.length || 0}) :
             </span>
             <span className="text-neutral-600 dark:text-neutral-400">
-              {meeting.participants.join(' · ')}
+              {meeting.participants && meeting.participants.length > 0
+                ? meeting.participants.join(' · ')
+                : 'Aucun participant renseigné'}
             </span>
-          </div>
-
-          <div className="font-mono text-[11px] text-neutral-400">
-            ID : {meeting.external_meeting_id || meeting.id}
           </div>
         </div>
       </div>
 
-      {/* Main Tabs Navigation */}
-      <div className="border-b border-neutral-200 dark:border-neutral-800 flex gap-6 text-xs font-medium">
+      {/* 7 Canonical Tabs Navigation */}
+      <div className="border-b border-neutral-200 dark:border-neutral-800 flex gap-6 text-xs font-medium overflow-x-auto scrollbar-none">
         <button
-          onClick={() => setActiveTab('summary')}
-          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
-            activeTab === 'summary'
+          onClick={() => setActiveTab('overview')}
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+            activeTab === 'overview'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
               : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
           }`}
         >
-          <span>Summary</span>
+          <Layers className="w-3.5 h-3.5" />
+          <span>Vue d’ensemble</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('cr')}
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+            activeTab === 'cr'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Compte rendu</span>
         </button>
 
         <button
           onClick={() => setActiveTab('transcript')}
-          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'transcript'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
               : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
           }`}
         >
-          <span>Transcript</span>
+          <span>Transcription</span>
           <span className="font-mono text-[10px] text-neutral-400">
-            ({meeting.transcript_segments?.length || 'Full'})
+            ({meeting.transcript_segments?.length || (meeting.transcript ? 'Texte' : '0')})
           </span>
         </button>
 
         <button
           onClick={() => setActiveTab('decisions')}
-          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'decisions'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
               : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
           }`}
         >
-          <span>Decisions</span>
+          <span>Décisions</span>
           <span className="px-1.5 py-0.2 rounded font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-            {meeting.decisions.length}
+            {meeting.decisions?.length || 0}
           </span>
         </button>
 
         <button
           onClick={() => setActiveTab('actions')}
-          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'actions'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
               : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
           }`}
         >
-          <span>Actions & Recommendations</span>
+          <ListTodo className="w-3.5 h-3.5" />
+          <span>Actions</span>
           <span className="px-1.5 py-0.2 rounded font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-            {meeting.recommendations.length}
+            {actionsList.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveTab('attachments')}
-          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
             activeTab === 'attachments'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
               : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
           }`}
         >
           <Paperclip className="w-3.5 h-3.5" />
-          <span>Fichiers & Modèle</span>
+          <span>Pièces jointes</span>
           <span className="px-1.5 py-0.2 rounded font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
             {meetingFiles.length}
           </span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('history')}
+          className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+            activeTab === 'history'
+              ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
+              : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-white'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>Historique</span>
+          <span className="px-1.5 py-0.2 rounded font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+            {auditEvents.length}
+          </span>
+        </button>
       </div>
 
-      {/* Tab 1: Summary */}
-      {activeTab === 'summary' && (
+      {/* TAB 1: VUE D'ENSEMBLE */}
+      {activeTab === 'overview' && (
         <div className="space-y-6">
-
-          {/* Executive Summary & Compte Rendu Editor (Module 4 §6.1) */}
-          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+          {/* Ordre du jour (Agenda) */}
+          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Ordre du jour</span>
+              </h2>
+              <div>
+                {!isEditingAgenda ? (
+                  <button
+                    onClick={() => setIsEditingAgenda(true)}
+                    className="px-2.5 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-1.5 border border-neutral-200 dark:border-neutral-700 transition-colors"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>Modifier</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setIsEditingAgenda(false)}
+                      className="px-2.5 py-1 text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      disabled={isSavingAgenda}
+                      onClick={handleSaveAgenda}
+                      className="px-3 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 shadow-xs"
+                    >
+                      <Save className="w-3 h-3" />
+                      <span>Enregistrer</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {isEditingAgenda ? (
+              <textarea
+                value={ordreDuJour}
+                onChange={e => setOrdreDuJour(e.target.value)}
+                rows={3}
+                placeholder="Renseignez l'ordre du jour ou les points abordés..."
+                className="w-full p-2.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
+              />
+            ) : (
+              <p className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed whitespace-pre-line">
+                {ordreDuJour || 'Aucun ordre du jour spécifié pour cette séance.'}
+              </p>
+            )}
+          </section>
+
+          {/* Synthèse exécutive preview */}
+          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Points saillants de la séance</span>
+              </h2>
+              <button
+                onClick={() => setActiveTab('cr')}
+                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+              >
+                <span>Accéder au Compte Rendu complet</span>
+                <ChevronRight className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line">
+              {crSummary || 'Le compte rendu est en attente de génération par le moteur de transcription.'}
+            </div>
+          </section>
+
+          {/* Extraits Décisions & Actions */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Décisions */}
+            <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  Décisions clés ({meeting.decisions?.length || 0})
+                </h3>
+                <button
+                  onClick={() => setActiveTab('decisions')}
+                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Voir tout →
+                </button>
+              </div>
+              <div className="space-y-3 divide-y divide-neutral-100 dark:divide-neutral-800">
+                {(meeting.decisions || []).slice(0, 3).map((dec, idx) => (
+                  <div key={idx} className="pt-2 first:pt-0 space-y-1">
+                    <span className="font-mono text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                      D-{idx + 1}
+                    </span>
+                    <p className="text-xs font-medium text-neutral-900 dark:text-white">
+                      {dec.decision}
+                    </p>
+                  </div>
+                ))}
+                {(!meeting.decisions || meeting.decisions.length === 0) && (
+                  <p className="text-xs text-neutral-400 py-3 text-center">Aucune décision extraite</p>
+                )}
+              </div>
+            </section>
+
+            {/* Actions */}
+            <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  Actions prioritaires ({actionsList.length})
+                </h3>
+                <button
+                  onClick={() => setActiveTab('actions')}
+                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Gérer les actions →
+                </button>
+              </div>
+              <div className="space-y-2.5">
+                {actionsList.slice(0, 3).map(rec => (
+                  <div
+                    key={rec.id}
+                    className="flex items-start gap-2.5 p-2 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={rec.status === 'done'}
+                      onChange={() => handleToggleAction(rec.id, rec.status)}
+                      className="mt-0.5 rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-xs font-medium ${rec.status === 'done' ? 'line-through text-neutral-400' : 'text-neutral-900 dark:text-white'}`}>
+                        {rec.recommendation}
+                      </p>
+                      <p className="text-[10px] text-neutral-400">
+                        {rec.responsible || 'Non assigné'} {rec.due_date ? `· ${rec.due_date}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                {actionsList.length === 0 && (
+                  <p className="text-xs text-neutral-400 py-3 text-center">Aucune action enregistrée</p>
+                )}
+              </div>
+            </section>
+          </div>
+
+          {/* Fiche d'informations séance */}
+          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
+            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
+              Informations de la séance
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <span className="text-neutral-400">Date & Heure : </span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {meeting.date} {meeting.time || ''}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-400">Lieu / Plateforme : </span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200 capitalize">
+                  {meeting.location || meeting.platform?.replace('_', ' ')}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-400">Organisateur : </span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {meeting.organizer || meeting.president || 'Carlos Simpore'}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-400">Secrétaire de séance : </span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {meeting.secretary || 'Éléonore Vance'}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-400">Gabarit officiel appliqué : </span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {assignedTemplateName}
+                </span>
+              </div>
+              <div>
+                <span className="text-neutral-400">Pièces jointes rattachées : </span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {meetingFiles.length} fichier(s)
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: COMPTE RENDU */}
+      {activeTab === 'cr' && (
+        <div className="space-y-6">
+          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
                   Compte Rendu de Séance
@@ -438,13 +842,13 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 </span>
                 {isOfficialLocked && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    Officiel verrouillé ✓
+                    Officiel validé & verrouillé ✓
                   </span>
                 )}
               </div>
 
               {!isOfficialLocked && (
-                <div>
+                <div className="flex items-center gap-2">
                   {!isEditingCr ? (
                     <button
                       onClick={() => setIsEditingCr(true)}
@@ -469,10 +873,12 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                             await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
                               method: 'PATCH',
                               headers: { 'Content-Type': 'application/json' },
+                              credentials: 'include',
                               body: JSON.stringify({ synthese_executive: crSummary })
                             });
                             setCrVersion(v => v + 1);
                             setIsEditingCr(false);
+                            fetchAuditEvents();
                             alert('Nouvelle version du Compte Rendu (amendée) enregistrée et historisée.');
                           } catch (err: any) {
                             alert(`Erreur : ${err?.message || 'Sauvegarde échouée'}`);
@@ -487,6 +893,30 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                       </button>
                     </div>
                   )}
+
+                  <button
+                    onClick={async () => {
+                      if (!confirm('Confirmez-vous la validation et le verrouillage officiel de cette séance ?')) return;
+                      try {
+                        await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'include',
+                          body: JSON.stringify({ lockOfficial: true, synthese_executive: crSummary })
+                        });
+                        setIsOfficialLocked(true);
+                        fetchAuditEvents();
+                        alert('Version officielle validée, datée et archivée.');
+                      } catch {
+                        setIsOfficialLocked(true);
+                      }
+                    }}
+                    className="px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors"
+                    title="Valider et verrouiller la version officielle"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Valider & Verrouiller Officiel</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -495,160 +925,28 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               <textarea
                 value={crSummary}
                 onChange={e => setCrSummary(e.target.value)}
-                rows={8}
+                rows={12}
                 className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
-                placeholder="Rédigez ou amendez la synthèse executive du compte rendu..."
+                placeholder="Rédigez ou amendez la synthèse du compte rendu..."
               />
             ) : (
-              <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2">
-                {crSummary || meeting.summary}
+              <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2 font-sans">
+                {crSummary || 'Aucun compte rendu rédigé pour le moment.'}
               </div>
             )}
-          </section>
-
-          {/* Key Decisions Preview */}
-          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                Key decisions ({meeting.decisions.length})
-              </h2>
-              <button
-                onClick={() => setActiveTab('decisions')}
-                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
-              >
-                View all decisions →
-              </button>
-            </div>
-
-            <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
-              {meeting.decisions.map((dec, i) => (
-                <div key={dec.id || i} className="py-3 first:pt-0 last:pb-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                      D-{i + 1}
-                    </span>
-                    {dec.theme && (
-                      <span className="text-[11px] text-neutral-400 font-medium">
-                        [{dec.theme}]
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs font-medium text-neutral-900 dark:text-white">
-                    {dec.decision}
-                  </p>
-                  {dec.impact && (
-                    <p className="text-[11px] text-neutral-500">
-                      Impact : {dec.impact}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Next Steps / Recommendations Preview */}
-          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                Next steps ({meeting.recommendations.length})
-              </h2>
-              <button
-                onClick={() => setActiveTab('actions')}
-                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
-              >
-                Manage action items →
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {meeting.recommendations.map(rec => (
-                <div
-                  key={rec.id}
-                  className="flex items-start gap-3 p-3 rounded-lg border border-neutral-100 dark:border-neutral-800/80 bg-neutral-50/50 dark:bg-neutral-950/30"
-                >
-                  <input
-                    type="checkbox"
-                    checked={rec.status === 'done'}
-                    onChange={() => onToggleActionStatus(meeting.id, rec.id)}
-                    className="mt-0.5 rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p
-                      className={`text-xs font-medium ${
-                        rec.status === 'done'
-                          ? 'line-through text-neutral-400 dark:text-neutral-500'
-                          : 'text-neutral-900 dark:text-white'
-                      }`}
-                    >
-                      {rec.recommendation}
-                    </p>
-                    <div className="flex items-center gap-3 text-[11px] text-neutral-400">
-                      <span>{rec.responsible || 'Non assigné'}</span>
-                      {rec.due_date && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">Échéance : {rec.due_date}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="shrink-0">{renderPriorityBadge(rec.priority)}</div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Meeting Information */}
-          <section className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
-            <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              Meeting information
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div>
-                <span className="text-neutral-400">Date & Heure : </span>
-                <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {meeting.date} {meeting.time || ''}
-                </span>
-              </div>
-              <div>
-                <span className="text-neutral-400">Lieu / Source : </span>
-                <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {meeting.location || meeting.platform}
-                </span>
-              </div>
-              <div>
-                <span className="text-neutral-400">Président de séance : </span>
-                <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {meeting.president || meeting.organizer || 'Carlos Simpore'}
-                </span>
-              </div>
-              <div>
-                <span className="text-neutral-400">Secrétaire de séance : </span>
-                <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {meeting.secretary || 'Éléonore Vance'}
-                </span>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-neutral-400">Session ID n8n : </span>
-                <span className="font-mono text-[11px] text-neutral-600 dark:text-neutral-400">
-                  {meeting.session_id || 'sess-default'}
-                </span>
-              </div>
-            </div>
           </section>
         </div>
       )}
 
-      {/* Tab 2: Transcript */}
+      {/* TAB 3: TRANSCRIPTION */}
       {activeTab === 'transcript' && (
         <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-6">
-          {/* Transcript Controls */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b border-neutral-200/80 dark:border-neutral-800">
             <div className="relative flex-1 max-w-sm">
               <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Search words in transcript..."
+                placeholder="Rechercher des termes dans la transcription..."
                 value={transcriptSearch}
                 onChange={e => setTranscriptSearch(e.target.value)}
                 className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
@@ -662,7 +960,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                   onChange={e => setSpeakerFilter(e.target.value)}
                   className="h-8 px-2.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
                 >
-                  <option value="all">All speakers</option>
+                  <option value="all">Tous les intervenants</option>
                   {speakersList.map(s => (
                     <option key={s} value={s}>
                       {s}
@@ -672,21 +970,20 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               )}
 
               <button
-                onClick={() => copyToClipboard(meeting.transcript, 'full', 'transcript')}
+                onClick={() => copyToClipboard(meeting.transcript || '', 'full', 'transcript')}
                 className="h-8 px-3 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg flex items-center gap-1.5 transition-colors"
               >
                 <Copy className="w-3 h-3 text-neutral-400" />
-                <span>Copy all</span>
+                <span>Copier tout</span>
               </button>
             </div>
           </div>
 
-          {/* Transcript Segments */}
           <div className="space-y-6 font-sans">
             {meeting.transcript_segments && meeting.transcript_segments.length > 0 ? (
               filteredSegments.length === 0 ? (
                 <div className="py-8 text-center text-xs text-neutral-400">
-                  No transcript lines match your search filter.
+                  Aucun segment ne correspond à votre filtre.
                 </div>
               ) : (
                 filteredSegments.map((segment, idx) => (
@@ -711,7 +1008,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                       <button
                         onClick={() => copyToClipboard(segment.text, String(idx), 'transcript')}
                         className="opacity-0 group-hover:opacity-100 p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-opacity"
-                        title="Copy segment"
+                        title="Copier le segment"
                       >
                         {copiedTranscriptIndex === idx ? (
                           <Check className="w-3 h-3 text-emerald-500" />
@@ -728,7 +1025,6 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 ))
               )
             ) : (
-              /* Fallback clean raw transcript */
               <div className="p-4 rounded-lg bg-neutral-50 dark:bg-neutral-950 font-mono text-xs whitespace-pre-wrap text-neutral-700 dark:text-neutral-300 leading-relaxed">
                 {meeting.transcript || 'Aucune transcription disponible pour cette réunion.'}
               </div>
@@ -737,12 +1033,12 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         </div>
       )}
 
-      {/* Tab 3: Decisions */}
+      {/* TAB 4: DÉCISIONS */}
       {activeTab === 'decisions' && (
         <div className="space-y-3">
-          {meeting.decisions.length === 0 ? (
+          {(!meeting.decisions || meeting.decisions.length === 0) ? (
             <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-8 text-center text-xs text-neutral-400">
-              Aucune décision spécifique n'a été extraite par n8n pour cette séance.
+              Aucune décision spécifique n'a été extraite pour cette séance.
             </div>
           ) : (
             meeting.decisions.map((dec, i) => (
@@ -797,30 +1093,30 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         </div>
       )}
 
-      {/* Tab 4: Actions & Recommendations */}
+      {/* TAB 5: ACTIONS */}
       {activeTab === 'actions' && (
         <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-200/80 dark:border-neutral-800">
             <div>
               <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                Recommandations et plan d'actions
+                Plan d'actions et recommandations
               </h2>
               <p className="text-xs text-neutral-400 mt-0.5">
-                Cochez pour marquer une action comme réalisée.
+                Cochez pour marquer une action comme réalisée (persistance directe).
               </p>
             </div>
             <span className="font-mono text-xs text-neutral-400 tabular-nums">
-              {meeting.recommendations.filter(r => r.status === 'done').length} / {meeting.recommendations.length} terminées
+              {actionsList.filter(r => r.status === 'done').length} / {actionsList.length} terminées
             </span>
           </div>
 
           <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
-            {meeting.recommendations.length === 0 ? (
+            {actionsList.length === 0 ? (
               <p className="text-xs text-neutral-400 py-4 text-center">
-                Aucune action enregistrée.
+                Aucune action enregistrée pour cette séance.
               </p>
             ) : (
-              meeting.recommendations.map(rec => (
+              actionsList.map(rec => (
                 <div
                   key={rec.id}
                   className="py-3.5 flex items-start gap-3 group first:pt-0 last:pb-0"
@@ -828,7 +1124,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                   <input
                     type="checkbox"
                     checked={rec.status === 'done'}
-                    onChange={() => onToggleActionStatus(meeting.id, rec.id)}
+                    onChange={() => handleToggleAction(rec.id, rec.status)}
                     className="mt-0.5 rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
@@ -860,7 +1156,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         </div>
       )}
 
-      {/* Tab 5: Attachments & Document Template */}
+      {/* TAB 6: PIÈCES JOINTES & MODÈLE */}
       {activeTab === 'attachments' && (
         <div className="space-y-6">
           {/* Document Template Selection */}
@@ -901,54 +1197,60 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             </div>
           </div>
 
+          {/* Audio player if audio recording exists */}
+          {audioSrc && (
+            <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                <Play className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Enregistrement Audio de la Séance</span>
+              </h2>
+              <div className="p-3 bg-neutral-50 dark:bg-neutral-800/60 rounded-lg border border-neutral-200 dark:border-neutral-700">
+                <audio controls className="w-full h-8" src={audioSrc} />
+              </div>
+            </div>
+          )}
+
           {/* Files & Attachments */}
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
                   <Paperclip className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                   <span>Pièces Jointes & Notes de Séance</span>
                 </h2>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Documents préparatoires, ordres du jour, ou photos de paperboard rattachés exclusivement à cette réunion.
+                  Tous les fichiers sont strictement rattachés à cette séance. Activez ou désactivez leur inclusion dans l'analyse IA.
                 </p>
               </div>
 
-              <label className="cursor-pointer px-3 py-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 rounded-lg border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 transition-colors">
-                {isUploadingFile ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>Ajouter un fichier</span>
-                <input
-                  type="file"
-                  onChange={handleUploadMeetingFile}
-                  disabled={isUploadingFile}
-                  className="hidden"
-                />
-              </label>
-            </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={uploadCategory}
+                  onChange={e => setUploadCategory(e.target.value as any)}
+                  className="h-8 px-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200"
+                >
+                  <option value="document_reference">Document de référence</option>
+                  <option value="photo_note">Photo de note / tableau</option>
+                  <option value="agenda">Ordre du jour</option>
+                  <option value="presentation">Présentation / Support</option>
+                </select>
 
-            {/* Audio player if audio recording exists */}
-            {(meeting.recording_url || meetingFiles.some(f => f.type_fichier === 'audio_source' || f.mime_type?.startsWith('audio/'))) && (
-              <div className="p-3 bg-neutral-50 dark:bg-neutral-800/60 rounded-lg border border-neutral-200 dark:border-neutral-700 space-y-2">
-                <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 flex items-center gap-1.5">
-                  <Play className="w-3.5 h-3.5 text-indigo-600" /> Enregistrement Audio de la Séance
-                </span>
-                <audio
-                  controls
-                  className="w-full h-8"
-                  src={
-                    meeting.recording_url ||
-                    (() => {
-                      const audioF = meetingFiles.find(f => f.type_fichier === 'audio_source' || f.mime_type?.startsWith('audio/'));
-                      return audioF ? `/api/meetings/${meeting.id}/files/${audioF.id}` : '';
-                    })()
-                  }
-                />
+                <label className="cursor-pointer h-8 px-3 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs">
+                  {isUploadingFile ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>Ajouter</span>
+                  <input
+                    type="file"
+                    onChange={handleUploadMeetingFile}
+                    disabled={isUploadingFile}
+                    className="hidden"
+                  />
+                </label>
               </div>
-            )}
+            </div>
 
             {/* Files list */}
             <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
@@ -982,7 +1284,20 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
+                      {/* Toggle Inclure IA button */}
+                      <button
+                        onClick={() => handleToggleIncludeIa(file.id, file.inclure_ia)}
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors flex items-center gap-1.5 ${
+                          file.inclure_ia !== false
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border-neutral-200 dark:border-neutral-700'
+                        }`}
+                        title="Définir si ce document doit être analysé lors du traitement IA"
+                      >
+                        <span>Transmis à l'IA : {file.inclure_ia !== false ? 'Oui' : 'Non'}</span>
+                      </button>
+
                       <a
                         href={`/api/meetings/${meeting.id}/files/${file.id}`}
                         target="_blank"
@@ -1005,31 +1320,73 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               )}
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Trigger Pipeline processing */}
-          <div className="bg-indigo-50/50 dark:bg-neutral-900 border border-indigo-100 dark:border-neutral-800 rounded-xl p-6 shadow-xs flex items-center justify-between gap-4">
+      {/* TAB 7: HISTORIQUE / AUDIT TRAIL */}
+      {activeTab === 'history' && (
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-neutral-200/80 dark:border-neutral-800">
             <div>
-              <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                Transmettre au pipeline de transcription n8n
-              </h3>
-              <p className="text-xs text-neutral-500 mt-0.5">
-                Envoie l'audio, les notes et le gabarit sélectionné au webhook n8n pour transcription Whisper et génération de synthèse.
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Journal d'audit de la séance</span>
+              </h2>
+              <p className="text-xs text-neutral-400 mt-0.5">
+                Traçabilité immuable de toutes les actions, modifications et validations effectuées sur ce dossier.
               </p>
-              {processingStatus && (
-                <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-2">
-                  {processingStatus}
-                </p>
-              )}
             </div>
-
             <button
-              onClick={handleTriggerProcess}
-              className="px-4 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors shrink-0 shadow-xs flex items-center gap-2"
+              onClick={fetchAuditEvents}
+              disabled={isLoadingAudit}
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
             >
-              <span>Lancer le traitement</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              Actualiser
             </button>
           </div>
+
+          {isLoadingAudit ? (
+            <div className="py-12 flex justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-neutral-400" />
+            </div>
+          ) : auditEvents.length === 0 ? (
+            <div className="py-12 text-center text-xs text-neutral-400">
+              Aucun événement d'audit enregistré pour cette séance.
+            </div>
+          ) : (
+            <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-neutral-200 dark:before:bg-neutral-800">
+              {auditEvents.map(evt => {
+                const badge = getAuditEventBadge(evt.type_action);
+                return (
+                  <div key={evt.id} className="relative space-y-1">
+                    {/* Bullet */}
+                    <div className="absolute -left-6 top-1.5 w-2.5 h-2.5 rounded-full bg-indigo-600 ring-4 ring-white dark:ring-neutral-900" />
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${badge.color}`}>
+                        {badge.label}
+                      </span>
+                      <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+                        {evt.description}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-[11px] text-neutral-400 font-mono">
+                      <span>{evt.utilisateur_nom || evt.utilisateur_email || 'Système'}</span>
+                      <span>·</span>
+                      <span>{new Date(evt.created_at).toLocaleString('fr-FR')}</span>
+                    </div>
+
+                    {evt.details && Object.keys(evt.details).length > 0 && (
+                      <div className="text-[11px] text-neutral-500 bg-neutral-50 dark:bg-neutral-800/50 p-2 rounded border border-neutral-100 dark:border-neutral-800 mt-1 font-mono">
+                        {JSON.stringify(evt.details)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

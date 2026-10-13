@@ -6,7 +6,6 @@ import { MeetingsListView } from './components/views/MeetingsListView';
 import { MeetingDetailView } from './components/views/MeetingDetailView';
 import { MyActionsView } from './components/views/MyActionsView';
 import { DocumentsView } from './components/views/DocumentsView';
-import { ExtensionInstallView } from './components/views/ExtensionInstallView';
 import { SettingsView } from './components/views/SettingsView';
 import { LoginView } from './components/views/LoginView';
 import { CommandPalette } from './components/modals/CommandPalette';
@@ -163,8 +162,6 @@ export default function App() {
         return 'Mes actions';
       case 'documents':
         return 'Documents';
-      case 'extension':
-        return 'Extension Chrome';
       case 'settings':
         return 'Paramètres';
       default:
@@ -268,15 +265,10 @@ export default function App() {
                 />
               )}
 
-              {currentTab === 'extension' && (
-                <ExtensionInstallView />
-              )}
-
               {currentTab === 'settings' && (
                 <SettingsView
                   user={currentUser}
                   onResetData={handleResetData}
-                  onNavigateToExtension={() => setCurrentTab('extension')}
                 />
               )}
             </>
@@ -310,7 +302,7 @@ export default function App() {
         onMeetingRecorded={handleMeetingProcessed}
         onNavigateToExtension={() => {
           setSelectedMeetingId(null);
-          setCurrentTab('extension');
+          setCurrentTab('settings');
         }}
       />
 

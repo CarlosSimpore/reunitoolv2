@@ -2,6 +2,8 @@
 import crypto from 'node:crypto';
 import type { IMeetingRepository } from './repository';
 import type {
+  AuditEventType,
+  DbAuditEvent,
   DbCompteRendu,
   DbDocumentTemplate,
   DbFichierSession,
@@ -27,6 +29,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   private kanbanTasks: Map<string, DbTacheKanban> = new Map(); // key = task_id
   private templates: Map<string, DbDocumentTemplate> = new Map(); // key = template_id
   private fichiers: Map<string, DbFichierSession> = new Map(); // key = file_id
+  private auditEvents: Map<string, DbAuditEvent> = new Map(); // key = audit_id
 
   constructor() {
     this.seedDefaultData();
@@ -109,6 +112,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       storage_url: 'https://storage.reunitool.gouv.fr/templates/modele_cr_standard.docx',
       mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       active: true,
+      version: 1,
       created_by: seedUsers[0].id,
       created_at: '2026-10-01T08:00:00Z',
       updated_at: '2026-10-01T08:00:00Z'
@@ -198,9 +202,58 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       storage_url: 'https://storage.reunitool.gouv.fr/files/odj_sample.pdf',
       taille_octets: 154200,
       mime_type: 'application/pdf',
+      inclure_ia: true,
       created_by: seedUsers[0].id,
       created_at: '2026-10-06T14:30:00Z'
     });
+
+    const seedAudits: DbAuditEvent[] = [
+      {
+        id: crypto.randomUUID(),
+        organisation_id: defaultOrg.id,
+        reunion_id: sampleReunionId,
+        utilisateur_id: seedUsers[0].id,
+        utilisateur_nom: `${seedUsers[0].prenom} ${seedUsers[0].nom}`,
+        type_action: 'meeting_created',
+        description: 'Séance créée et initialisée depuis l\'Extension Chrome',
+        details: { platform: 'google_meet', source: 'chrome_extension' },
+        created_at: '2026-10-06T14:30:00Z'
+      },
+      {
+        id: crypto.randomUUID(),
+        organisation_id: defaultOrg.id,
+        reunion_id: sampleReunionId,
+        utilisateur_id: seedUsers[0].id,
+        utilisateur_nom: `${seedUsers[0].prenom} ${seedUsers[0].nom}`,
+        type_action: 'audio_added',
+        description: 'Enregistrement audio téléversé (audio/webm, 14.2 Mo)',
+        details: { mime: 'audio/webm', format: 'opus' },
+        created_at: '2026-10-06T14:35:00Z'
+      },
+      {
+        id: crypto.randomUUID(),
+        organisation_id: defaultOrg.id,
+        reunion_id: sampleReunionId,
+        type_action: 'ai_result_received',
+        description: 'Traitement finalisé : compte rendu structuré et 2 actions créées',
+        details: { engine: 'n8n_pipeline' },
+        created_at: '2026-10-06T14:40:00Z'
+      },
+      {
+        id: crypto.randomUUID(),
+        organisation_id: defaultOrg.id,
+        reunion_id: sampleReunionId,
+        utilisateur_id: seedUsers[0].id,
+        utilisateur_nom: `${seedUsers[0].prenom} ${seedUsers[0].nom}`,
+        type_action: 'cr_validated',
+        description: 'Compte rendu validé officiellement et archivé',
+        details: { version: 1 },
+        created_at: '2026-10-06T15:00:00Z'
+      }
+    ];
+    for (const a of seedAudits) {
+      this.auditEvents.set(a.id, a);
+    }
   }
 
   async createReunion(
@@ -361,6 +414,22 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     reunion.processing_error = processingError;
     reunion.updated_at = new Date().toISOString();
     return true;
+  }
+
+  async updateReunion(
+    context: TenantContext,
+    id: string,
+    updates: Partial<Pick<DbReunion, 'titre' | 'document_template_id' | 'is_confidentiel' | 'ordre_du_jour' | 'statut'>>
+  ): Promise<DbReunion | null> {
+    const reunion = this.reunions.get(id);
+    if (!reunion || reunion.organisation_id !== context.orgId) return null;
+    if (updates.titre !== undefined) reunion.titre = updates.titre;
+    if (updates.document_template_id !== undefined) reunion.document_template_id = updates.document_template_id;
+    if (updates.is_confidentiel !== undefined) reunion.is_confidentiel = updates.is_confidentiel;
+    if (updates.ordre_du_jour !== undefined) reunion.ordre_du_jour = updates.ordre_du_jour;
+    if (updates.statut !== undefined) reunion.statut = updates.statut;
+    reunion.updated_at = new Date().toISOString();
+    return reunion;
   }
 
   async saveN8nCallbackData(
@@ -541,6 +610,21 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     return true;
   }
 
+  async updateKanbanTask(
+    context: TenantContext,
+    taskId: string,
+    updates: Partial<Pick<DbTacheKanban, 'statut' | 'titre' | 'responsable_nom' | 'echeance' | 'priorite'>>
+  ): Promise<DbTacheKanban | null> {
+    const task = this.kanbanTasks.get(taskId);
+    if (!task || task.organisation_id !== context.orgId) return null;
+    if (updates.statut !== undefined) task.statut = updates.statut;
+    if (updates.titre !== undefined) task.titre = updates.titre;
+    if (updates.responsable_nom !== undefined) task.responsable_nom = updates.responsable_nom;
+    if (updates.echeance !== undefined) task.echeance = updates.echeance;
+    if (updates.priorite !== undefined) task.priorite = updates.priorite;
+    return task;
+  }
+
   // Authentication & Users
   async findUserByEmail(email: string): Promise<DbUtilisateur | null> {
     const needle = email.toLowerCase().trim();
@@ -634,11 +718,12 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     context: TenantContext,
     params: {
       reunion_id: string;
-      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
       nom_fichier: string;
       storage_url: string;
       taille_octets?: number;
       mime_type?: string;
+      inclure_ia?: boolean;
     }
   ): Promise<DbFichierSession> {
     const reunion = this.reunions.get(params.reunion_id);
@@ -655,6 +740,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       storage_url: params.storage_url,
       taille_octets: params.taille_octets,
       mime_type: params.mime_type,
+      inclure_ia: params.inclure_ia !== false,
       created_by: context.userId,
       created_at: new Date().toISOString()
     };
@@ -688,6 +774,21 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     return file;
   }
 
+  async updateFichierSession(
+    context: TenantContext,
+    reunionId: string,
+    fileId: string,
+    updates: { inclure_ia?: boolean; type_fichier?: DbFichierSession['type_fichier'] }
+  ): Promise<DbFichierSession | null> {
+    const file = this.fichiers.get(fileId);
+    if (!file || file.reunion_id !== reunionId) return null;
+    const reunion = this.reunions.get(reunionId);
+    if (!reunion || reunion.organisation_id !== context.orgId) return null;
+    if (updates.inclure_ia !== undefined) file.inclure_ia = updates.inclure_ia;
+    if (updates.type_fichier !== undefined) file.type_fichier = updates.type_fichier;
+    return file;
+  }
+
   // Document Templates
   async createTemplate(
     context: TenantContext,
@@ -711,6 +812,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       storage_url: params.storage_url,
       mime_type: params.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       active: params.active !== false,
+      version: 1,
       created_by: context.userId,
       created_at: now,
       updated_at: now
@@ -744,5 +846,49 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.active !== undefined) t.active = updates.active;
     t.updated_at = new Date().toISOString();
     return t;
+  }
+
+  // Audit Events
+  async addAuditEvent(
+    context: TenantContext,
+    event: {
+      reunion_id?: string | null;
+      type_action: AuditEventType;
+      description: string;
+      utilisateur_nom?: string;
+      details?: Record<string, any>;
+    }
+  ): Promise<DbAuditEvent> {
+    const id = crypto.randomUUID();
+    const user = context.userId ? this.users.get(context.userId) : undefined;
+    const userName = event.utilisateur_nom || (user ? `${user.prenom} ${user.nom}` : undefined);
+    const audit: DbAuditEvent = {
+      id,
+      organisation_id: context.orgId,
+      reunion_id: event.reunion_id || undefined,
+      utilisateur_id: context.userId || undefined,
+      utilisateur_nom: userName,
+      type_action: event.type_action,
+      description: event.description,
+      details: event.details || {},
+      created_at: new Date().toISOString()
+    };
+    this.auditEvents.set(id, audit);
+    return audit;
+  }
+
+  async listAuditEvents(context: TenantContext, reunionId: string): Promise<DbAuditEvent[]> {
+    const reunion = this.reunions.get(reunionId);
+    if (!reunion || reunion.organisation_id !== context.orgId) return [];
+    return Array.from(this.auditEvents.values())
+      .filter(a => a.reunion_id === reunionId && a.organisation_id === context.orgId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  async listGlobalAuditEvents(context: TenantContext, limit = 50): Promise<DbAuditEvent[]> {
+    return Array.from(this.auditEvents.values())
+      .filter(a => a.organisation_id === context.orgId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit);
   }
 }

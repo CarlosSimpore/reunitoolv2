@@ -588,7 +588,7 @@ export const RecordMeetingModal: React.FC<RecordMeetingModalProps> = ({
               {uploadProgress !== null && (
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-xs text-neutral-600 dark:text-neutral-300 font-medium">
-                    <span>Envoi vers n8n...</span>
+                    <span>Téléversement de la séance...</span>
                     <span>{uploadProgress}%</span>
                   </div>
                   <div className="w-full h-2 rounded-full bg-neutral-200 dark:bg-neutral-700 overflow-hidden">

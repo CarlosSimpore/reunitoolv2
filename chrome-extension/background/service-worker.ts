@@ -2,7 +2,12 @@
 
 let recordingTabId: number | null = null;
 let currentMeetingSessionId: string | null = null;
-let currentCaptureMode: 'audio' | 'video' = 'audio';
+let currentCaptureMode: 'audio' = 'audio';
+let isPaused: boolean = false;
+let startTime: number = 0;
+let pausedAt: number = 0;
+let accumulatedPauseMs: number = 0;
+let activeMetadata: any = null;
 
 // Track supported meeting tabs to show visual badge
 chrome.tabs.onUpdated.addListener((tabId, _changeInfo, tab) => {
@@ -50,6 +55,11 @@ chrome.tabs.onRemoved.addListener(tabId => {
     chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
     recordingTabId = null;
     currentMeetingSessionId = null;
+    isPaused = false;
+    startTime = 0;
+    pausedAt = 0;
+    accumulatedPauseMs = 0;
+    activeMetadata = null;
 
     chrome.runtime.sendMessage({
       type: 'OFFSCREEN_ABORT_CAPTURE',
@@ -67,6 +77,34 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true; // async
   }
 
+  if (message.type === 'PAUSE_RECORDING') {
+    if (recordingTabId && !isPaused) {
+      isPaused = true;
+      pausedAt = Date.now();
+      chrome.action.setBadgeText({ tabId: recordingTabId, text: 'PAU' }).catch(() => {});
+      chrome.action.setBadgeBackgroundColor({ tabId: recordingTabId, color: '#D97706' }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'OFFSCREEN_PAUSE_CAPTURE', target: 'offscreen' }).catch(() => {});
+      sendResponse({ success: true });
+    } else {
+      sendResponse({ success: false, error: 'Non actif ou déjà en pause' });
+    }
+    return false;
+  }
+
+  if (message.type === 'RESUME_RECORDING') {
+    if (recordingTabId && isPaused) {
+      isPaused = false;
+      accumulatedPauseMs += (Date.now() - pausedAt);
+      chrome.action.setBadgeText({ tabId: recordingTabId, text: 'REC' }).catch(() => {});
+      chrome.action.setBadgeBackgroundColor({ tabId: recordingTabId, color: '#DC2626' }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'OFFSCREEN_RESUME_CAPTURE', target: 'offscreen' }).catch(() => {});
+      sendResponse({ success: true });
+    } else {
+      sendResponse({ success: false, error: 'Pas en pause' });
+    }
+    return false;
+  }
+
   if (message.type === 'STOP_RECORDING') {
     handleStopRecording()
       .then((res: any) => sendResponse({ success: true, ...(typeof res === 'object' && res ? res : {}) }))
@@ -75,11 +113,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === 'GET_RECORDING_STATE') {
+    let elapsedSeconds = 0;
+    if (recordingTabId && startTime > 0) {
+      const now = isPaused ? pausedAt : Date.now();
+      elapsedSeconds = Math.max(0, Math.floor((now - startTime - accumulatedPauseMs) / 1000));
+    }
     sendResponse({
       isRecording: recordingTabId !== null,
+      isPaused,
       recordingTabId,
       sessionId: currentMeetingSessionId,
-      captureMode: currentCaptureMode
+      captureMode: currentCaptureMode,
+      elapsedSeconds,
+      metadata: activeMetadata
     });
     return false;
   }
@@ -90,6 +136,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
     recordingTabId = null;
     currentMeetingSessionId = null;
+    isPaused = false;
+    startTime = 0;
+    pausedAt = 0;
+    accumulatedPauseMs = 0;
+    activeMetadata = null;
   }
 });
 
@@ -113,7 +164,7 @@ async function handleStartRecording(tabId: number, captureMode: 'audio' | 'video
         target: 'offscreen',
         streamId,
         sessionId,
-        captureMode,
+        captureMode: 'audio',
         metadata
       },
       response => {
@@ -130,13 +181,18 @@ async function handleStartRecording(tabId: number, captureMode: 'audio' | 'video
 
   // 4. Update internal state and badge only after offscreen confirmed success
   recordingTabId = tabId;
-  currentCaptureMode = captureMode;
+  currentCaptureMode = 'audio';
   currentMeetingSessionId = sessionId;
+  isPaused = false;
+  startTime = Date.now();
+  pausedAt = 0;
+  accumulatedPauseMs = 0;
+  activeMetadata = metadata;
 
-  chrome.action.setBadgeText({ tabId, text: captureMode === 'video' ? 'VID' : 'REC' });
+  chrome.action.setBadgeText({ tabId, text: 'REC' });
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#DC2626' });
 
-  return { sessionId, captureMode };
+  return { sessionId, captureMode: 'audio' };
 }
 
 async function handleStopRecording() {

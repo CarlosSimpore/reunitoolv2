@@ -464,8 +464,16 @@ app.post('/api/meetings/:id/files', authenticate, requireCap('attachment.add'), 
       nom_fichier: file.originalname,
       storage_url: storageUrl,
       taille_octets: file.size,
-      mime_type: file.mimetype
+      mime_type: file.mimetype,
+      inclure_ia: req.body.inclure_ia !== 'false' && req.body.inclure_ia !== false
     });
+
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: meeting.reunion.id,
+      type_action: 'attachment_added',
+      description: `Pièce jointe "${file.originalname}" ajoutée`,
+      details: { filename: file.originalname, type: typeFichier, size: file.size }
+    }).catch(() => {});
 
     return res.status(201).json({ attachment });
   } catch (err: any) {
@@ -484,10 +492,40 @@ app.get('/api/meetings/:id/files', authenticate, requireCap('meeting.read'), asy
   }
 });
 
+app.patch('/api/meetings/:id/files/:fileId', authenticate, requireCap('attachment.add'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const updated = await repo.updateFichierSession(req.tenantContext, req.params.id, req.params.fileId, {
+      inclure_ia: typeof req.body.inclure_ia === 'boolean' ? req.body.inclure_ia : undefined,
+      type_fichier: req.body.type_fichier
+    });
+    if (!updated) {
+      return res.status(404).json({ error: 'Fichier introuvable' });
+    }
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: req.params.id,
+      type_action: 'attachment_updated',
+      description: `Pièce jointe "${updated.nom_fichier}" mise à jour (inclure dans l'IA: ${updated.inclure_ia ? 'Oui' : 'Non'})`,
+      details: { file_id: updated.id, inclure_ia: updated.inclure_ia, type_fichier: updated.type_fichier }
+    }).catch(() => {});
+    return res.json({ success: true, file: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
 app.delete('/api/meetings/:id/files/:fileId', authenticate, requireCap('attachment.remove'), async (req, res) => {
   try {
     const repo = getMeetingRepository();
     const ok = await repo.deleteFichierSession(req.tenantContext, req.params.id, req.params.fileId);
+    if (ok) {
+      await repo.addAuditEvent(req.tenantContext, {
+        reunion_id: req.params.id,
+        type_action: 'attachment_deleted',
+        description: 'Pièce jointe supprimée',
+        details: { file_id: req.params.fileId }
+      }).catch(() => {});
+    }
     return res.json({ success: ok });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
@@ -565,6 +603,13 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
 
     console.log(`[REUNItool Server] Created reunion ${reunion.id} (canal: ${typeCanal})`);
 
+    await repo.addAuditEvent(tenantContext, {
+      reunion_id: reunion.id,
+      type_action: 'meeting_created',
+      description: `Séance "${reunion.titre}" créée via ${typeCanal}`,
+      details: { platform, source: reunion.source }
+    }).catch(() => {});
+
     // 2. Persist media file as attachment if provided
     if (mediaFile) {
       const destName = `${reunion.id}_audio_${path.basename(mediaFile.originalname || 'recording.webm')}`;
@@ -577,8 +622,16 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
         nom_fichier: mediaFile.originalname || 'recording.webm',
         storage_url: `/uploads/${destName}`,
         taille_octets: mediaFile.size,
-        mime_type: mediaFile.mimetype
+        mime_type: mediaFile.mimetype,
+        inclure_ia: true
       }).catch(e => console.warn('[REUNItool File Add Warning]', e));
+
+      await repo.addAuditEvent(tenantContext, {
+        reunion_id: reunion.id,
+        type_action: 'audio_added',
+        description: `Enregistrement audio téléversé (${(mediaFile.size / 1024 / 1024).toFixed(1)} Mo)`,
+        details: { mime: mediaFile.mimetype, size: mediaFile.size }
+      }).catch(() => {});
     }
 
     // 3. Forward to n8n intake webhook if configured
@@ -620,6 +673,13 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
         );
 
         await repo.updateReunionStatus(tenantContext, reunion.id, 'TRAITEMENT_IA');
+
+        await repo.addAuditEvent(tenantContext, {
+          reunion_id: reunion.id,
+          type_action: 'processing_started',
+          description: 'Transmission au pipeline n8n effectuée avec succès',
+          details: { platform, source: reunion.source }
+        }).catch(() => {});
       } catch (forwardErr: any) {
         files.forEach(f => fs.rmSync(f.path, { force: true }));
         await repo.updateReunionStatus(tenantContext, reunion.id, 'ECHEC_IA', forwardErr?.message);
@@ -650,7 +710,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
 
 /**
  * POST /api/meetings/:id/process
- * Triggers n8n processing for an existing meeting, collecting all attached files and template.
+ * Triggers n8n processing for an existing meeting, verifying audio existence and collecting files.
  */
 app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create'), async (req, res) => {
   try {
@@ -663,9 +723,16 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
     const { reunion, files, template } = details;
     const audioAttachment = files.find(f => f.type_fichier === 'audio');
 
+    // Strict validation: audio is required to launch AI processing
+    if (!audioAttachment) {
+      return res.status(400).json({
+        error: 'Aucun enregistrement audio rattaché à cette réunion. Enregistrez ou déposez un fichier audio avant de lancer le traitement.'
+      });
+    }
+
     if (config.n8nWebhookUrl) {
       let forwardMediaFile: ForwardFile | undefined;
-      if (audioAttachment && audioAttachment.storage_url) {
+      if (audioAttachment.storage_url) {
         const localPath = path.join(config.dataDir, audioAttachment.storage_url.replace(/^\/+/, ''));
         if (fs.existsSync(localPath)) {
           forwardMediaFile = {
@@ -675,6 +742,19 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
           };
         }
       }
+
+      // Only forward photo notes / attachments marked with inclure_ia !== false
+      const eligiblePhotos: ForwardFile[] = files
+        .filter(f => f.type_fichier === 'photo_note' && f.inclure_ia !== false)
+        .map(f => {
+          const p = path.join(config.dataDir, f.storage_url.replace(/^\/+/, ''));
+          return {
+            path: p,
+            mimeType: f.mime_type || 'image/jpeg',
+            filename: f.nom_fichier
+          };
+        })
+        .filter(f => fs.existsSync(f.path));
 
       await forwardToN8n(
         config,
@@ -693,10 +773,18 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
           source: reunion.source,
           type_canal: reunion.type_canal
         },
-        forwardMediaFile
+        forwardMediaFile,
+        eligiblePhotos
       );
 
       await repo.updateReunionStatus(req.tenantContext, reunion.id, 'TRAITEMENT_IA');
+
+      await repo.addAuditEvent(req.tenantContext, {
+        reunion_id: reunion.id,
+        type_action: 'processing_started',
+        description: 'Traitement IA initié par l\'utilisateur',
+        details: { audio_file: audioAttachment.nom_fichier, template: template?.name }
+      }).catch(() => {});
     }
 
     return res.json({
@@ -731,6 +819,13 @@ app.post('/api/v1/n8n/callback', async (req, res) => {
   try {
     const repo = getMeetingRepository();
     const result = await repo.saveN8nCallbackData(session_id, req.body);
+
+    await repo.addAuditEvent({ orgId: '', userId: '', role: 'super_admin' }, {
+      reunion_id: result.reunionId,
+      type_action: 'ai_result_received',
+      description: status === 'SUCCESS' ? 'Compte rendu structuré et actions reçus de l\'IA' : 'Échec du traitement IA',
+      details: { status }
+    }).catch(() => {});
 
     console.log(`[REUNItool Callback] Successfully processed callback for session ${session_id} (status: ${status})`);
     return res.json({
@@ -811,17 +906,48 @@ app.get('/api/meetings/:id', authenticate, requireCap('meeting.read'), async (re
         created_at: reunion.created_at,
         source: reunion.source as any,
         capture_mode: 'audio',
+        document_template_id: reunion.document_template_id,
         error_message: reunion.processing_error
       };
 
       return res.json({
         ...meeting,
+        statut: reunion.statut,
+        ordre_du_jour: reunion.ordre_du_jour,
+        organizer: reunion.created_by,
         files: files || [],
         template: template || null
       });
     }
 
     return res.status(404).json({ error: 'Réunion introuvable' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.patch('/api/meetings/:id', authenticate, requireCap('meeting.edit'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const updated = await repo.updateReunion(req.tenantContext, req.params.id, {
+      titre: req.body.title || req.body.titre,
+      document_template_id: req.body.document_template_id,
+      is_confidentiel: req.body.confidential !== undefined ? req.body.confidential : req.body.is_confidentiel,
+      ordre_du_jour: req.body.ordre_du_jour,
+      statut: req.body.statut
+    });
+    if (!updated) {
+      return res.status(404).json({ error: 'Réunion introuvable' });
+    }
+    if (req.body.document_template_id) {
+      await repo.addAuditEvent(req.tenantContext, {
+        reunion_id: updated.id,
+        type_action: 'template_changed',
+        description: 'Modèle de document modifié pour cette réunion',
+        details: { template_id: req.body.document_template_id }
+      }).catch(() => {});
+    }
+    return res.json({ success: true, meeting: updated });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
   }
@@ -838,7 +964,63 @@ app.patch('/api/meetings/:id/compte-rendu', authenticate, requireCap('meeting.ed
       lockOfficial: Boolean(req.body.lockOfficial)
     });
 
+    const isValidation = Boolean(req.body.lockOfficial);
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: req.params.id,
+      type_action: isValidation ? 'cr_validated' : 'cr_edited',
+      description: isValidation
+        ? `Compte rendu validé officiellement (version ${updatedCr.version})`
+        : `Compte rendu mis à jour (version ${updatedCr.version})`,
+      details: { version: updatedCr.version, lockOfficial: isValidation }
+    }).catch(() => {});
+
     return res.json({ success: true, compte_rendu: updatedCr });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.patch('/api/meetings/:id/actions/:actionId', authenticate, requireCap('kanban.update'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const updated = await repo.updateKanbanTask(req.tenantContext, req.params.actionId, {
+      statut: req.body.statut,
+      titre: req.body.titre || req.body.recommendation,
+      responsable_nom: req.body.responsable_nom || req.body.responsible,
+      echeance: req.body.echeance || req.body.due_date,
+      priorite: req.body.priorite || req.body.priority
+    });
+    if (!updated) {
+      return res.status(404).json({ error: 'Action introuvable' });
+    }
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: req.params.id,
+      type_action: 'action_updated',
+      description: `Action "${updated.titre}" mise à jour (${updated.statut})`,
+      details: { action_id: updated.id, statut: updated.statut }
+    }).catch(() => {});
+    return res.json({ success: true, action: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.get('/api/meetings/:id/audit', authenticate, requireCap('meeting.read'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const events = await repo.listAuditEvents(req.tenantContext, req.params.id);
+    return res.json({ events });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.get('/api/audit', authenticate, requireCap('meeting.read'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const limit = parseInt(req.query.limit as string, 10) || 50;
+    const events = await repo.listGlobalAuditEvents(req.tenantContext, limit);
+    return res.json({ events });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
   }

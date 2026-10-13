@@ -229,6 +229,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     abortCapture().then(() => sendResponse({ success: true })).catch((err) => sendResponse({ success: false, error: err?.message || String(err) }));
     return true;
   }
+  if (message.type === "OFFSCREEN_PAUSE_CAPTURE") {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      mediaRecorder.pause();
+      sendResponse({ success: true });
+    } else {
+      sendResponse({ success: false, error: "Enregistreur non actif" });
+    }
+    return;
+  }
+  if (message.type === "OFFSCREEN_RESUME_CAPTURE") {
+    if (mediaRecorder && mediaRecorder.state === "paused") {
+      mediaRecorder.resume();
+      sendResponse({ success: true });
+    } else {
+      sendResponse({ success: false, error: "Enregistreur non en pause" });
+    }
+    return;
+  }
   if (message.type === "RETRY_UPLOAD") {
     retryUpload(message.sessionId).then((res) => sendResponse({ success: true, ...res })).catch((err) => sendResponse({ success: false, error: err?.message || String(err) }));
     return true;

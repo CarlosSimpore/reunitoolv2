@@ -115,11 +115,16 @@
   var uploadBarFillEl = document.getElementById("upload-bar-fill");
   var failedErrorMsgEl = document.getElementById("failed-error-msg");
   var btnStart = document.getElementById("btn-start");
+  var btnPause = document.getElementById("btn-pause");
   var btnStop = document.getElementById("btn-stop");
   var btnOpenApp = document.getElementById("btn-open-app");
   var btnViewMeeting = document.getElementById("btn-view-meeting");
   var btnRetry = document.getElementById("btn-retry");
   var btnCancelRetry = document.getElementById("btn-cancel-retry");
+  var recBadgeEl = document.getElementById("rec-badge");
+  var recDotEl = document.getElementById("rec-dot");
+  var recStatusTextEl = document.getElementById("rec-status-text");
+  var isPausedState = false;
   var toggleSettings = document.getElementById("toggle-settings");
   var settingsPanel = document.getElementById("settings-panel");
   var inputApiUrl = document.getElementById("input-api-url");
@@ -137,6 +142,24 @@
     if (state === "uploading") stateUploading.classList.remove("hidden");
     if (state === "done") stateDone.classList.remove("hidden");
     if (state === "failed") stateFailed.classList.remove("hidden");
+  }
+  function updatePauseUi(paused) {
+    isPausedState = paused;
+    if (btnPause) {
+      btnPause.textContent = paused ? "Reprendre" : "Mettre en pause";
+      btnPause.style.background = paused ? "#FEF3C7" : "#F1F5F9";
+      btnPause.style.color = paused ? "#92400E" : "#0F172A";
+    }
+    if (recBadgeEl) {
+      recBadgeEl.style.color = paused ? "#D97706" : "#DC2626";
+    }
+    if (recDotEl) {
+      recDotEl.className = paused ? "dot" : "dot-rec";
+      recDotEl.style.background = paused ? "#D97706" : "#EF4444";
+    }
+    if (recStatusTextEl) {
+      recStatusTextEl.textContent = paused ? "En pause" : "Enregistrement en cours";
+    }
   }
   function formatTime(sec) {
     const m = Math.floor(sec / 60).toString().padStart(2, "0");
@@ -201,15 +224,19 @@
     activeTabId = tab.id;
     chrome.runtime.sendMessage({ type: "GET_RECORDING_STATE" }, (response) => {
       if (response?.isRecording) {
-        if (recModePillEl) recModePillEl.textContent = "Audio";
+        if (recModePillEl) recModePillEl.textContent = "Audio seul";
+        if (recTitleEl && response.metadata?.title) {
+          recTitleEl.textContent = response.metadata.title;
+        }
         showState("recording");
-        startTimer();
+        updatePauseUi(Boolean(response.isPaused));
+        startTimer(response.elapsedSeconds || 0, Boolean(response.isPaused));
         return;
       }
       chrome.tabs.sendMessage(activeTabId, { type: "GET_MEETING_INFO" }, (res) => {
         if (res?.success && res.metadata) {
           currentMeetingMetadata = res.metadata;
-          platformText.textContent = `${res.metadata.platform.replace("_", " ")} detected`;
+          platformText.textContent = `${res.metadata.platform.replace("_", " ")} d\xE9tect\xE9`;
           meetingTitleEl.textContent = res.metadata.title;
           meetingUrlEl.textContent = res.metadata.meetingUrl;
           recTitleEl.textContent = res.metadata.title;
@@ -228,15 +255,34 @@
       });
     });
   }
-  function startTimer() {
-    timerSeconds = 0;
-    timerEl.textContent = "00:00";
+  function startTimer(initialSeconds = 0, paused = false) {
+    timerSeconds = initialSeconds;
+    timerEl.textContent = formatTime(timerSeconds);
     if (timerInterval) clearInterval(timerInterval);
-    timerInterval = setInterval(() => {
-      timerSeconds++;
-      timerEl.textContent = formatTime(timerSeconds);
-    }, 1e3);
+    if (!paused) {
+      timerInterval = setInterval(() => {
+        timerSeconds++;
+        timerEl.textContent = formatTime(timerSeconds);
+      }, 1e3);
+    }
   }
+  btnPause.addEventListener("click", () => {
+    if (isPausedState) {
+      chrome.runtime.sendMessage({ type: "RESUME_RECORDING" }, (res) => {
+        if (res?.success) {
+          updatePauseUi(false);
+          startTimer(timerSeconds, false);
+        }
+      });
+    } else {
+      chrome.runtime.sendMessage({ type: "PAUSE_RECORDING" }, (res) => {
+        if (res?.success) {
+          updatePauseUi(true);
+          startTimer(timerSeconds, true);
+        }
+      });
+    }
+  });
   btnStart.addEventListener("click", async () => {
     if (!activeTabId) return;
     try {
@@ -248,7 +294,7 @@
       );
       if (!proceed) return;
     }
-    if (recModePillEl) recModePillEl.textContent = "Audio";
+    if (recModePillEl) recModePillEl.textContent = "Audio seul";
     chrome.runtime.sendMessage(
       {
         type: "START_RECORDING",
@@ -259,7 +305,8 @@
       (res) => {
         if (res?.success) {
           showState("recording");
-          startTimer();
+          updatePauseUi(false);
+          startTimer(0, false);
         } else {
           alert(`Impossible de d\xE9marrer la capture : ${res?.error || "erreur inconnue"}`);
         }

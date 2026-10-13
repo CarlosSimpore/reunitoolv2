@@ -136,7 +136,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
             Tableau Kanban des plans d'actions
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Module 4 (§6.2) : Décisions et actions de séance synchronisées en base PostgreSQL.
+            Suivi et exécution des actions issues de vos séances.
           </p>
         </div>
 

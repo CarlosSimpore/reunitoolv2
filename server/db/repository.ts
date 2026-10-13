@@ -3,6 +3,8 @@ import { Pool } from 'pg';
 import crypto from 'node:crypto';
 import { withTenantContext } from './pool';
 import type {
+  AuditEventType,
+  DbAuditEvent,
   DbCompteRendu,
   DbDocumentTemplate,
   DbFichierSession,
@@ -73,13 +75,6 @@ export interface IMeetingRepository {
     }
   ): Promise<DbCompteRendu>;
 
-  listKanbanTasks(context: TenantContext): Promise<DbTacheKanban[]>;
-
-  updateKanbanTaskStatus(
-    context: TenantContext,
-    taskId: string,
-    statut: 'A_FAIRE' | 'EN_COURS' | 'TERMINE'
-  ): Promise<boolean>;
 
   // Authentication & Users
   findUserByEmail(email: string): Promise<DbUtilisateur | null>;
@@ -100,21 +95,34 @@ export interface IMeetingRepository {
   getSessionWithUser(tokenHash: string): Promise<{ session: DbSession; user: DbUtilisateur; org: DbOrganisation } | null>;
   deleteSession(tokenHash: string): Promise<boolean>;
 
+  updateReunion(
+    context: TenantContext,
+    id: string,
+    updates: Partial<Pick<DbReunion, 'titre' | 'document_template_id' | 'is_confidentiel' | 'ordre_du_jour' | 'statut'>>
+  ): Promise<DbReunion | null>;
+
   // Meeting Attachments (fichiers_session)
   addFichierSession(
     context: TenantContext,
     params: {
       reunion_id: string;
-      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
       nom_fichier: string;
       storage_url: string;
       taille_octets?: number;
       mime_type?: string;
+      inclure_ia?: boolean;
     }
   ): Promise<DbFichierSession>;
   listFichiersSession(context: TenantContext, reunionId: string): Promise<DbFichierSession[]>;
   deleteFichierSession(context: TenantContext, reunionId: string, fileId: string): Promise<boolean>;
   getFichierSession(context: TenantContext, fileId: string): Promise<DbFichierSession | null>;
+  updateFichierSession(
+    context: TenantContext,
+    reunionId: string,
+    fileId: string,
+    updates: { inclure_ia?: boolean; type_fichier?: DbFichierSession['type_fichier'] }
+  ): Promise<DbFichierSession | null>;
 
   // Document Templates
   createTemplate(
@@ -135,6 +143,33 @@ export interface IMeetingRepository {
     templateId: string,
     updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
   ): Promise<DbDocumentTemplate>;
+
+  // Kanban Tasks
+  listKanbanTasks(context: TenantContext): Promise<DbTacheKanban[]>;
+  updateKanbanTaskStatus(
+    context: TenantContext,
+    taskId: string,
+    statut: 'A_FAIRE' | 'EN_COURS' | 'TERMINE'
+  ): Promise<boolean>;
+  updateKanbanTask(
+    context: TenantContext,
+    taskId: string,
+    updates: Partial<Pick<DbTacheKanban, 'statut' | 'titre' | 'responsable_nom' | 'echeance' | 'priorite'>>
+  ): Promise<DbTacheKanban | null>;
+
+  // Audit Events
+  addAuditEvent(
+    context: TenantContext,
+    event: {
+      reunion_id?: string | null;
+      type_action: AuditEventType;
+      description: string;
+      utilisateur_nom?: string;
+      details?: Record<string, any>;
+    }
+  ): Promise<DbAuditEvent>;
+  listAuditEvents(context: TenantContext, reunionId: string): Promise<DbAuditEvent[]>;
+  listGlobalAuditEvents(context: TenantContext, limit?: number): Promise<DbAuditEvent[]>;
 }
 
 export class PostgresMeetingRepository implements IMeetingRepository {
@@ -352,6 +387,32 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       `;
       const res = await client.query(q, [statut, processingError || null, id]);
       return (res.rowCount || 0) > 0;
+    });
+  }
+
+  async updateReunion(
+    context: TenantContext,
+    id: string,
+    updates: Partial<Pick<DbReunion, 'titre' | 'document_template_id' | 'is_confidentiel' | 'ordre_du_jour' | 'statut'>>
+  ): Promise<DbReunion | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const rRes = await client.query(`SELECT * FROM reunions WHERE id = $1 LIMIT 1;`, [id]);
+      if (rRes.rowCount === 0) return null;
+      const current = rRes.rows[0];
+      const titre = updates.titre ?? current.titre;
+      const templateId = updates.document_template_id !== undefined ? updates.document_template_id : current.document_template_id;
+      const isConf = updates.is_confidentiel !== undefined ? updates.is_confidentiel : current.is_confidentiel;
+      const odj = updates.ordre_du_jour !== undefined ? updates.ordre_du_jour : current.ordre_du_jour;
+      const statut = updates.statut ?? current.statut;
+
+      const res = await client.query(
+        `UPDATE reunions
+         SET titre = $1, document_template_id = $2, is_confidentiel = $3, ordre_du_jour = $4, statut = $5, updated_at = NOW()
+         WHERE id = $6
+         RETURNING *;`,
+        [titre, templateId, isConf, odj, statut, id]
+      );
+      return res.rows[0];
     });
   }
 
@@ -651,6 +712,32 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     });
   }
 
+  async updateKanbanTask(
+    context: TenantContext,
+    taskId: string,
+    updates: Partial<Pick<DbTacheKanban, 'statut' | 'titre' | 'responsable_nom' | 'echeance' | 'priorite'>>
+  ): Promise<DbTacheKanban | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const tRes = await client.query(`SELECT * FROM taches_kanban WHERE id = $1 LIMIT 1;`, [taskId]);
+      if (tRes.rowCount === 0) return null;
+      const current = tRes.rows[0];
+      const statut = updates.statut ?? current.statut;
+      const titre = updates.titre ?? current.titre;
+      const resp = updates.responsable_nom !== undefined ? updates.responsable_nom : current.responsable_nom;
+      const ech = updates.echeance !== undefined ? updates.echeance : current.echeance;
+      const prio = updates.priorite ?? current.priorite;
+
+      const res = await client.query(
+        `UPDATE taches_kanban
+         SET statut = $1, titre = $2, responsable_nom = $3, echeance = $4, priorite = $5
+         WHERE id = $6
+         RETURNING *;`,
+        [statut, titre, resp, ech, prio, taskId]
+      );
+      return res.rows[0];
+    });
+  }
+
   // Authentication & Users
   async findUserByEmail(email: string): Promise<DbUtilisateur | null> {
     const res = await this.pool.query(
@@ -788,19 +875,21 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     context: TenantContext,
     params: {
       reunion_id: string;
-      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'template_source';
+      type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
       nom_fichier: string;
       storage_url: string;
       taille_octets?: number;
       mime_type?: string;
+      inclure_ia?: boolean;
     }
   ): Promise<DbFichierSession> {
     return withTenantContext(this.pool, context, async client => {
       const id = crypto.randomUUID();
+      const inclureIa = params.inclure_ia !== false;
       const res = await client.query(
         `INSERT INTO fichiers_session (
-          id, reunion_id, type_fichier, nom_fichier, storage_url, taille_octets, mime_type, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          id, reunion_id, type_fichier, nom_fichier, storage_url, taille_octets, mime_type, inclure_ia, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *;`,
         [
           id,
@@ -810,6 +899,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           params.storage_url,
           params.taille_octets || null,
           params.mime_type || null,
+          inclureIa,
           context.userId || null
         ]
       );
@@ -844,6 +934,29 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         [fileId]
       );
       return res.rows[0] || null;
+    });
+  }
+
+  async updateFichierSession(
+    context: TenantContext,
+    reunionId: string,
+    fileId: string,
+    updates: { inclure_ia?: boolean; type_fichier?: DbFichierSession['type_fichier'] }
+  ): Promise<DbFichierSession | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const fRes = await client.query(
+        `SELECT * FROM fichiers_session WHERE id = $1 AND reunion_id = $2;`,
+        [fileId, reunionId]
+      );
+      if (fRes.rowCount === 0) return null;
+      const current = fRes.rows[0];
+      const inclure = updates.inclure_ia !== undefined ? updates.inclure_ia : current.inclure_ia;
+      const typeFichier = updates.type_fichier !== undefined ? updates.type_fichier : current.type_fichier;
+      const res = await client.query(
+        `UPDATE fichiers_session SET inclure_ia = $1, type_fichier = $2 WHERE id = $3 AND reunion_id = $4 RETURNING *;`,
+        [inclure, typeFichier, fileId, reunionId]
+      );
+      return res.rows[0];
     });
   }
 
@@ -925,4 +1038,67 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       return res.rows[0];
     });
   }
+
+  // Audit Events
+  async addAuditEvent(
+    context: TenantContext,
+    event: {
+      reunion_id?: string | null;
+      type_action: AuditEventType;
+      description: string;
+      utilisateur_nom?: string;
+      details?: Record<string, any>;
+    }
+  ): Promise<DbAuditEvent> {
+    return withTenantContext(this.pool, context, async client => {
+      const id = crypto.randomUUID();
+      const res = await client.query(
+        `INSERT INTO evenements_audit (
+          id, organisation_id, reunion_id, utilisateur_id, utilisateur_nom, type_action, description, details
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *;`,
+        [
+          id,
+          context.orgId,
+          event.reunion_id || null,
+          context.userId || null,
+          event.utilisateur_nom || null,
+          event.type_action,
+          event.description,
+          JSON.stringify(event.details || {})
+        ]
+      );
+      return res.rows[0];
+    });
+  }
+
+  async listAuditEvents(context: TenantContext, reunionId: string): Promise<DbAuditEvent[]> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT ea.*, u.nom as utilisateur_nom, u.prenom as utilisateur_prenom, u.email as utilisateur_email
+         FROM evenements_audit ea
+         LEFT JOIN utilisateurs u ON ea.utilisateur_id = u.id
+         WHERE ea.reunion_id = $1
+         ORDER BY ea.created_at DESC;`,
+        [reunionId]
+      );
+      return res.rows;
+    });
+  }
+
+  async listGlobalAuditEvents(context: TenantContext, limit = 50): Promise<DbAuditEvent[]> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT ea.*, u.nom as utilisateur_nom, u.prenom as utilisateur_prenom, u.email as utilisateur_email, r.titre as reunion_titre
+         FROM evenements_audit ea
+         LEFT JOIN utilisateurs u ON ea.utilisateur_id = u.id
+         LEFT JOIN reunions r ON ea.reunion_id = r.id
+         ORDER BY ea.created_at DESC
+         LIMIT $1;`,
+        [limit]
+      );
+      return res.rows;
+    });
+  }
 }
+

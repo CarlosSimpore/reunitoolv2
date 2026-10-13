@@ -55,7 +55,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           Documents & Comptes Rendus
         </h1>
         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-          Tous les comptes rendus officiels générés automatiquement par vos workflows n8n dans Google Docs.
+          Tous les comptes rendus officiels et documents de séance.
         </p>
       </div>
 
@@ -65,7 +65,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search documents by title or type..."
+            placeholder="Rechercher un document par titre ou type..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-indigo-500"
@@ -114,7 +114,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                   </h3>
 
                   <p className="text-[11px] text-neutral-500">
-                    Créé le {new Date(doc.created_at).toLocaleDateString('fr-FR')} via le pipeline n8n
+                    Créé le {new Date(doc.created_at).toLocaleDateString('fr-FR')}
                   </p>
                 </div>
 
@@ -124,7 +124,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     className="px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition-colors flex items-center gap-1.5"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>Preview</span>
+                    <span>Aperçu</span>
                   </button>
 
                   <a
@@ -133,7 +133,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     rel="noreferrer"
                     className="px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
                   >
-                    <span>Open in Google Docs</span>
+                    <span>Ouvrir dans Google Docs</span>
                     <ExternalLink className="w-3 h-3 text-indigo-200" />
                   </a>
                 </div>

@@ -306,24 +306,24 @@
       </div>
 
       <div style="margin-top: 14px;">
-        <button id="btn-start" class="btn-record">Start recording</button>
-        <button id="btn-open-app" class="btn-link">Open Reunitool Dashboard →</button>
+        <button id="btn-start" class="btn-record">Démarrer l'enregistrement</button>
+        <button id="btn-open-app" class="btn-link">Ouvrir l'application REUNItool →</button>
       </div>
     </div>
 
     <!-- State: RECORDING -->
     <div id="state-recording" class="hidden">
       <div style="text-align: center;">
-        <div class="badge-detected" style="color: #DC2626; justify-content: center;">
-          <span class="dot-rec"></span>
-          <span>Enregistrement en cours</span>
+        <div class="badge-detected" id="rec-badge" style="color: #DC2626; justify-content: center;">
+          <span class="dot-rec" id="rec-dot"></span>
+          <span id="rec-status-text">Enregistrement en cours</span>
         </div>
 
         <div class="timer" id="recording-timer">00:00</div>
-        <div id="rec-mode-pill" class="mode-pill">Audio only</div>
-        <div class="meeting-title" id="rec-title" style="text-align: center;">Reunion</div>
+        <div id="rec-mode-pill" class="mode-pill">Audio seul</div>
+        <div class="meeting-title" id="rec-title" style="text-align: center;">Séance</div>
 
-        <div class="waveform">
+        <div class="waveform" id="rec-waveform">
           <div class="wave-bar" style="animation-delay: 0.1s;"></div>
           <div class="wave-bar" style="animation-delay: 0.3s;"></div>
           <div class="wave-bar" style="animation-delay: 0.2s;"></div>
@@ -332,37 +332,40 @@
         </div>
       </div>
 
-      <button id="btn-stop" class="btn-stop">Stop recording & Upload</button>
+      <div style="display: flex; gap: 8px; margin-top: 14px;">
+        <button id="btn-pause" style="flex: 1; padding: 10px; background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1; border-radius: 8px; font-weight: 600; font-size: 11px; cursor: pointer;">Mettre en pause</button>
+        <button id="btn-stop" class="btn-stop" style="flex: 1.5; padding: 10px; background: #DC2626; color: white; border: none; border-radius: 8px; font-weight: 600; font-size: 11px; cursor: pointer;">Arrêter & Envoyer</button>
+      </div>
     </div>
 
     <!-- State: UPLOADING -->
     <div id="state-uploading" class="hidden" style="text-align: center; padding: 24px 0;">
-      <h3 style="font-size: 14px; margin-bottom: 6px;">Uploading meeting...</h3>
-      <p style="font-size: 11px; color: #64748B; margin-bottom: 12px;">Transmission vers le proxy Reunitool</p>
+      <h3 style="font-size: 14px; margin-bottom: 6px;">Téléversement en cours...</h3>
+      <p style="font-size: 11px; color: #64748B; margin-bottom: 12px;">Transmission vers le serveur REUNItool</p>
       
       <div class="progress-bar">
         <div id="upload-bar-fill" class="progress-bar-fill"></div>
       </div>
       
       <div style="font-size: 24px; font-weight: bold; color: #4F46E5; margin-bottom: 12px;" id="upload-percent">0%</div>
-      <p style="font-size: 11px; color: #64748B;">Ne fermez pas l'onglet avant la fin de l'upload.</p>
+      <p style="font-size: 11px; color: #64748B;">Ne fermez pas la page avant la fin du téléversement.</p>
     </div>
 
     <!-- State: FAILED (RETRY SUPPORT) -->
     <div id="state-failed" class="hidden" style="text-align: center; padding: 20px 0;">
       <div style="font-size: 32px; color: #EF4444; margin-bottom: 8px;">✕</div>
-      <h3 style="font-size: 14px; margin-bottom: 4px; color: #DC2626;">Upload failed</h3>
-      <p id="failed-error-msg" style="font-size: 11px; color: #64748B; margin-bottom: 16px;">Échec de transmission vers le serveur Reunitool.</p>
-      <button id="btn-retry" class="btn-record" style="margin-bottom: 8px;">Réessayer l'envoi (Retry)</button>
+      <h3 style="font-size: 14px; margin-bottom: 4px; color: #DC2626;">Échec de transmission</h3>
+      <p id="failed-error-msg" style="font-size: 11px; color: #64748B; margin-bottom: 16px;">Échec de transmission vers le serveur REUNItool.</p>
+      <button id="btn-retry" class="btn-record" style="margin-bottom: 8px;">Réessayer l'envoi</button>
       <button id="btn-cancel-retry" class="btn-link">Ignorer et revenir à l'accueil</button>
     </div>
 
     <!-- State: DONE -->
     <div id="state-done" class="hidden" style="text-align: center; padding: 20px 0;">
       <div style="font-size: 32px; color: #10B981; margin-bottom: 8px;">✓</div>
-      <h3 style="font-size: 14px; margin-bottom: 4px;">Meeting sent to Reunitool</h3>
-      <p style="font-size: 11px; color: #64748B; margin-bottom: 20px;">Le pipeline traite la transcription et la synthèse.</p>
-      <button id="btn-view-meeting" class="btn-record">Open meeting</button>
+      <h3 style="font-size: 14px; margin-bottom: 4px;">Séance transmise avec succès</h3>
+      <p style="font-size: 11px; color: #64748B; margin-bottom: 20px;">Le compte rendu et les actions sont disponibles dans votre espace.</p>
+      <button id="btn-view-meeting" class="btn-record">Consulter la réunion</button>
     </div>
 
     <!-- Connection & Pairing Settings (Collapsible) -->

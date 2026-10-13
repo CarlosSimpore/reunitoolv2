@@ -16,7 +16,6 @@ export type NavigationTab =
   | 'meetings'
   | 'actions'
   | 'documents'
-  | 'extension'
   | 'settings';
 
 interface SidebarProps {
@@ -44,16 +43,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   user,
   onLogout
 }) => {
-  const workspaceItems = [
-    { id: 'home', label: 'Accueil', icon: LayoutDashboard },
-    { id: 'meetings', label: 'Réunions', icon: CalendarDays },
-    { id: 'actions', label: 'Mes actions', icon: CheckSquare, badge: pendingActionsCount },
-    { id: 'documents', label: 'Documents', icon: FileText }
-  ];
-
-  const toolItems = [
-    { id: 'extension', label: 'Extension Chrome', icon: Chrome },
-    { id: 'settings', label: 'Paramètres', icon: Settings }
+  const navItems = [
+    { id: 'home' as const, label: 'Accueil', icon: LayoutDashboard },
+    { id: 'meetings' as const, label: 'Réunions', icon: CalendarDays },
+    { id: 'actions' as const, label: 'Mes actions', icon: CheckSquare, badge: pendingActionsCount },
+    { id: 'documents' as const, label: 'Documents', icon: FileText },
+    { id: 'settings' as const, label: 'Paramètres', icon: Settings }
   ];
 
   return (
@@ -87,69 +82,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Main Navigation */}
-      <div className="flex-1 px-3 py-3 space-y-6 overflow-y-auto">
-        {/* Workspace Nav */}
-        <div>
-          <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Espace de travail
-          </div>
-          <nav className="space-y-0.5">
-            {workspaceItems.map(item => {
-              const Icon = item.icon;
-              const isActive = currentTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSelectTab(item.id as NavigationTab)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 truncate">
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
-                    <span className="truncate">{item.label}</span>
-                  </div>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="ml-2 px-1.5 py-0.5 text-[10px] font-mono tabular-nums rounded bg-neutral-200/80 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+      <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <div className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+          Navigation
         </div>
-
-        {/* Tools & Config Nav */}
-        <div>
-          <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-            Outils & Paramètres
-          </div>
-          <nav className="space-y-0.5">
-            {toolItems.map(item => {
-              const Icon = item.icon;
-              const isActive = currentTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSelectTab(item.id as NavigationTab)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 truncate">
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
-                    <span className="truncate">{item.label}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+        <nav className="space-y-1">
+          {navItems.map(item => {
+            const Icon = item.icon;
+            const isActive = currentTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => onSelectTab(item.id)}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                  isActive
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/80 hover:text-neutral-900 dark:hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 truncate">
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
+                  <span className="truncate">{item.label}</span>
+                </div>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="ml-2 px-1.5 py-0.5 text-[10px] font-mono tabular-nums rounded bg-neutral-200/80 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {/* User / Workspace Footer */}
