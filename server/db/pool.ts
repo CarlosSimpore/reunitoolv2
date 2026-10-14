@@ -45,14 +45,31 @@ export async function checkDatabaseHealth(): Promise<boolean> {
 }
 
 export async function runMigrations(client: PoolClient): Promise<void> {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name VARCHAR(255) PRIMARY KEY,
+      executed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+  `);
+
+  const res = await client.query(`SELECT name FROM schema_migrations;`);
+  const appliedSet = new Set<string>(res.rows.map(r => r.name));
+
   const migrationsDir = path.resolve(process.cwd(), 'db/migrations');
   if (!fs.existsSync(migrationsDir)) return;
 
-  const files = fs.readdirSync(migrationsDir).sort();
+  const files = fs.readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort();
   for (const file of files) {
-    if (file.endsWith('.sql')) {
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+    if (appliedSet.has(file)) continue;
+    const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+    await client.query('BEGIN');
+    try {
       await client.query(sql);
+      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
     }
   }
 }

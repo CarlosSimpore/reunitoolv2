@@ -1578,6 +1578,9 @@ app.patch('/api/meetings/:id/compte-rendu', authenticate, requireCap('meeting.ed
 
     return res.json({ success: true, compte_rendu: updatedCr });
   } catch (err: any) {
+    if (err?.message?.includes('introuvable')) {
+      return res.status(404).json({ error: err.message });
+    }
     return res.status(500).json({ error: err?.message });
   }
 });

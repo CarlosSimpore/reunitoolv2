@@ -13,6 +13,7 @@ import type { ServerConfig } from '../config';
 
 export interface StoredFile {
   key: string;
+  storageKey?: string;
   url: string;
   storageUrl: string;
   size: number;
@@ -77,6 +78,7 @@ export class LocalStorageProvider implements StorageProvider {
 
     return {
       key,
+      storageKey: key,
       url: key,
       storageUrl: key,
       size,
@@ -195,6 +197,7 @@ export class ObjectStorageProvider implements StorageProvider {
 
     return {
       key,
+      storageKey: key,
       url: key,
       storageUrl: key,
       size,

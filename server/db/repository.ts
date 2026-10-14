@@ -275,10 +275,10 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       );
 
       const queryReunion = isUuid
-        ? `SELECT * FROM reunions WHERE id = $1 OR external_meeting_id = $1 LIMIT 1;`
-        : `SELECT * FROM reunions WHERE external_meeting_id = $1 LIMIT 1;`;
+        ? `SELECT * FROM reunions WHERE (id = $1::uuid OR external_meeting_id = $1::text) AND organisation_id = $2 LIMIT 1;`
+        : `SELECT * FROM reunions WHERE external_meeting_id = $1::text AND organisation_id = $2 LIMIT 1;`;
 
-      const rRes = await client.query(queryReunion, [idOrExternalId]);
+      const rRes = await client.query(queryReunion, [idOrExternalId, context.orgId]);
       if (rRes.rowCount === 0) return null;
       const reunion: DbReunion = rRes.rows[0];
 
@@ -447,8 +447,8 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         sessionId
       );
       const findQ = isUuid
-        ? `SELECT id, organisation_id FROM reunions WHERE id = $1 OR external_meeting_id = $1 LIMIT 1;`
-        : `SELECT id, organisation_id FROM reunions WHERE external_meeting_id = $1 LIMIT 1;`;
+        ? `SELECT id, organisation_id FROM reunions WHERE id = $1::uuid OR external_meeting_id = $1::text LIMIT 1;`
+        : `SELECT id, organisation_id FROM reunions WHERE external_meeting_id = $1::text LIMIT 1;`;
 
       const rRes = await client.query(findQ, [sessionId]);
       if (rRes.rowCount === 0) {
@@ -609,6 +609,14 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     }
   ): Promise<DbCompteRendu> {
     return withTenantContext(this.pool, context, async client => {
+      const rCheck = await client.query(
+        `SELECT id FROM reunions WHERE id = $1 AND organisation_id = $2;`,
+        [reunionId, context.orgId]
+      );
+      if (rCheck.rowCount === 0) {
+        throw new Error('Réunion introuvable');
+      }
+
       const crRes = await client.query(
         `SELECT * FROM comptes_rendus WHERE reunion_id = $1 LIMIT 1;`,
         [reunionId]
@@ -651,10 +659,16 @@ export class PostgresMeetingRepository implements IMeetingRepository {
 
       const cr = crRes.rows[0];
       const nextVersion = (cr.version || 1) + 1;
+      const toJsonString = (val: any) => {
+        if (val === undefined || val === null) return '[]';
+        if (typeof val === 'string') return val;
+        return JSON.stringify(val);
+      };
+
       const synthese = updates.synthese_executive ?? cr.synthese_executive;
-      const decJson = updates.decisions_cles ? JSON.stringify(updates.decisions_cles) : cr.decisions_cles;
-      const ptsJson = updates.points_discussion ? JSON.stringify(updates.points_discussion) : cr.points_discussion;
-      const rsqJson = updates.risques_alertes ? JSON.stringify(updates.risques_alertes) : cr.risques_alertes;
+      const decJson = toJsonString(updates.decisions_cles ?? cr.decisions_cles);
+      const ptsJson = toJsonString(updates.points_discussion ?? cr.points_discussion);
+      const rsqJson = toJsonString(updates.risques_alertes ?? cr.risques_alertes);
 
       const updateQ = `
         UPDATE comptes_rendus
@@ -988,8 +1002,11 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   async getFichierSession(context: TenantContext, fileId: string): Promise<DbFichierSession | null> {
     return withTenantContext(this.pool, context, async client => {
       const res = await client.query(
-        `SELECT * FROM fichiers_session WHERE id = $1 LIMIT 1;`,
-        [fileId]
+        `SELECT f.* FROM fichiers_session f
+         JOIN reunions r ON f.reunion_id = r.id
+         WHERE f.id = $1 AND r.organisation_id = $2
+         LIMIT 1;`,
+        [fileId, context.orgId]
       );
       return res.rows[0] || null;
     });
