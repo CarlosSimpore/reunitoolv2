@@ -141,7 +141,7 @@ export class LocalMeetingRepository implements MeetingRepository {
 
 /**
  * HttpMeetingRepository
- * Reads real meetings from the Express API (which delegates to NocoDB / pending job store).
+ * Reads real meetings from the Express API (backed by PostgreSQL and local fallback).
  * No fake data fabricated.
  */
 export class HttpMeetingRepository implements MeetingRepository {

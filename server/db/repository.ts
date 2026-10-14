@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { withTenantContext } from './pool';
 import type {
   AuditEventType,
+  DashboardMetrics,
   DbAuditEvent,
   DbCompteRendu,
   DbDocumentTemplate,
@@ -116,6 +117,7 @@ export interface IMeetingRepository {
       type_fichier: DbFichierSession['type_fichier'];
       nom_fichier: string;
       storage_url: string;
+      storage_key?: string;
       taille_octets?: number;
       mime_type?: string;
       inclure_ia?: boolean;
@@ -139,6 +141,7 @@ export interface IMeetingRepository {
       description?: string;
       document_type: string;
       storage_url: string;
+      storage_key?: string;
       mime_type: string;
       active?: boolean;
       version?: number;
@@ -154,8 +157,11 @@ export interface IMeetingRepository {
   createTemplateVersion(
     context: TenantContext,
     templateId: string,
-    params: { storage_url: string; mime_type?: string; version?: number }
+    params: { storage_url: string; storage_key?: string; mime_type?: string; version?: number }
   ): Promise<DbDocumentTemplate>;
+
+  // Dashboard Metrics
+  getDashboardMetrics(context: TenantContext): Promise<DashboardMetrics>;
 
   // Kanban Tasks
   listKanbanTasks(context: TenantContext): Promise<DbTacheKanban[]>;
@@ -927,6 +933,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       type_fichier: 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
       nom_fichier: string;
       storage_url: string;
+      storage_key?: string;
       taille_octets?: number;
       mime_type?: string;
       inclure_ia?: boolean;
@@ -935,10 +942,11 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     return withTenantContext(this.pool, context, async client => {
       const id = crypto.randomUUID();
       const inclureIa = params.inclure_ia !== false;
+      const storageKey = params.storage_key || params.storage_url;
       const res = await client.query(
         `INSERT INTO fichiers_session (
-          id, reunion_id, type_fichier, nom_fichier, storage_url, taille_octets, mime_type, inclure_ia, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          id, reunion_id, type_fichier, nom_fichier, storage_url, storage_key, taille_octets, mime_type, inclure_ia, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         RETURNING *;`,
         [
           id,
@@ -946,6 +954,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           params.type_fichier,
           params.nom_fichier,
           params.storage_url,
+          storageKey,
           params.taille_octets || null,
           params.mime_type || null,
           inclureIa,
@@ -1017,6 +1026,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       description?: string;
       document_type: string;
       storage_url: string;
+      storage_key?: string;
       mime_type: string;
       active?: boolean;
       version?: number;
@@ -1024,10 +1034,11 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   ): Promise<DbDocumentTemplate> {
     return withTenantContext(this.pool, context, async client => {
       const id = crypto.randomUUID();
+      const storageKey = params.storage_key || params.storage_url;
       const res = await client.query(
         `INSERT INTO document_templates (
-          id, organisation_id, name, description, document_type, storage_url, mime_type, active, version, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          id, organisation_id, name, description, document_type, storage_url, storage_key, mime_type, active, version, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING *;`,
         [
           id,
@@ -1036,6 +1047,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           params.description || null,
           params.document_type || 'REUNION_STANDARD',
           params.storage_url,
+          storageKey,
           params.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           params.active !== false,
           params.version || 1,
@@ -1093,20 +1105,21 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   async createTemplateVersion(
     context: TenantContext,
     templateId: string,
-    params: { storage_url: string; mime_type?: string; version?: number }
+    params: { storage_url: string; storage_key?: string; mime_type?: string; version?: number }
   ): Promise<DbDocumentTemplate> {
     return withTenantContext(this.pool, context, async client => {
       const current = await this.getTemplate(context, templateId);
       if (!current) throw new Error('Template introuvable');
       const nextVersion = params.version !== undefined ? params.version : (current.version || 1) + 1;
       const mime = params.mime_type || current.mime_type;
+      const storageKey = params.storage_key || params.storage_url;
 
       const res = await client.query(
         `UPDATE document_templates
-         SET storage_url = $1, mime_type = $2, version = $3, updated_at = NOW()
-         WHERE id = $4
+         SET storage_url = $1, storage_key = $2, mime_type = $3, version = $4, updated_at = NOW()
+         WHERE id = $5
          RETURNING *;`,
-        [params.storage_url, mime, nextVersion, templateId]
+        [params.storage_url, storageKey, mime, nextVersion, templateId]
       );
       return res.rows[0];
     });
@@ -1171,6 +1184,42 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         [limit]
       );
       return res.rows;
+    });
+  }
+
+  async getDashboardMetrics(context: TenantContext): Promise<DashboardMetrics> {
+    return withTenantContext(this.pool, context, async client => {
+      const monthRes = await client.query(
+        `SELECT COUNT(*)::int AS count FROM reunions
+         WHERE organisation_id = $1
+           AND date_trunc('month', date_reunion) = date_trunc('month', CURRENT_TIMESTAMP);`,
+        [context.orgId]
+      );
+      const reviewRes = await client.query(
+        `SELECT COUNT(*)::int AS count FROM reunions
+         WHERE organisation_id = $1 AND statut = 'A_REVISER';`,
+        [context.orgId]
+      );
+      const overdueRes = await client.query(
+        `SELECT COUNT(*)::int AS count FROM taches_kanban
+         WHERE organisation_id = $1
+           AND statut != 'TERMINE'
+           AND echeance IS NOT NULL
+           AND echeance < CURRENT_DATE;`,
+        [context.orgId]
+      );
+      const validRes = await client.query(
+        `SELECT COUNT(*)::int AS count FROM reunions
+         WHERE organisation_id = $1 AND statut = 'VALIDE';`,
+        [context.orgId]
+      );
+
+      return {
+        meetings_this_month: monthRes.rows[0]?.count || 0,
+        to_review: reviewRes.rows[0]?.count || 0,
+        overdue_actions: overdueRes.rows[0]?.count || 0,
+        validated_reports: validRes.rows[0]?.count || 0
+      };
     });
   }
 }

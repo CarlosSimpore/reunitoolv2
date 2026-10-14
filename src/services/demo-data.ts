@@ -11,13 +11,13 @@ export const INITIAL_MEETINGS: Meeting[] = [
     duration_minutes: 58,
     channel: 'Direction Générale',
     platform: 'google_meet',
-    organizer: 'Carlos Simpore (DG)',
-    president: 'Carlos Simpore',
-    secretary: 'Éléonore Vance (Secrétaire Générale)',
+    organizer: 'Marc Traoré (DG)',
+    president: 'Marc Traoré',
+    secretary: 'Hélène Martin (Secrétaire Générale)',
     location: 'Salle du Conseil & Google Meet',
     participants: [
-      'Carlos Simpore',
-      'Éléonore Vance',
+      'Marc Traoré',
+      'Hélène Martin',
       'Marc Kaboré (CFO)',
       'Amina Diallo (VP Product)',
       'Thomas Leroy (Head of Engineering)',
@@ -26,13 +26,13 @@ export const INITIAL_MEETINGS: Meeting[] = [
     summary: 'Validation unanime de l\'enveloppe budgétaire Q4 orientée automatisation et IA souveraine. Arbitrage favorable pour l\'accélération du déploiement Reunitool auprès de 350 cadres. Gel temporaire des recrutements non techniques jusqu\'à fin novembre.',
     executive_summary: `La séance du Comité de Direction a examiné l'atterrissage prévisionnel du 3ème trimestre et arrêté les priorités d'investissement pour le dernier trimestre 2026.
 
-Le directeur général Carlos Simpore a réaffirmé la priorité accordée à la modernisation des processus de gouvernance et à la réduction des temps de formalisation des comptes rendus exécutifs.
+Le directeur général Marc Traoré a réaffirmé la priorité accordée à la modernisation des processus de gouvernance et à la réduction des temps de formalisation des comptes rendus exécutifs.
 
 Points majeurs actés :
 1. Validation de l'allocation budgétaire de 280 k€ pour l'industrialisation des pipelines n8n et le déploiement de l'extension de capture Reunitool.
 2. Élargissement du périmètre d'expérimentation aux comités de filiales au Burkina Faso et en Côte d'Ivoire.
 3. Adoption des règles de conformité RGPD et de rétention stricte des enregistrements audio (archivage 60 jours, suppression post-génération).`,
-    transcript: `[00:00:15] Carlos Simpore: Bonjour à tous. Ordre du jour chargé ce matin avec trois points cruciaux : l'atterrissage budgétaire Q3, les arbitrages d'investissement pour Q4 et la généralisation du projet Reunitool pour nos séances de comités.
+    transcript: `[00:00:15] Marc Traoré: Bonjour à tous. Ordre du jour chargé ce matin avec trois points cruciaux : l'atterrissage budgétaire Q3, les arbitrages d'investissement pour Q4 et la généralisation du projet Reunitool pour nos séances de comités.
 
 [00:02:40] Marc Kaboré: Merci Carlos. Côté finance, nous terminons Q3 avec une marge brute conforme aux prévisions à 68%. Concernant l'enveloppe Q4, j'ai modélisé un redéploiement de 280 000 euros vers les projets d'efficacité opérationnelle, sous réserve d'un gel sur les postes administratifs secondaires.
 
@@ -40,12 +40,12 @@ Points majeurs actés :
 
 [00:15:30] Thomas Leroy: Techniquement, nous avons validé le raccordement direct aux webhooks n8n. Le traitement asynchrone permet de générer la transcription et le Google Doc en moins de 4 minutes après la fin de la séance. Aucune clé API n'est exposée sur les postes clients.
 
-[00:27:00] Éléonore Vance: Sur le volet juridique et confidentialité, le statut "Confidentiel" doit automatiquement restreindre les droits d'accès aux seuls membres nominatifs du CODIR avec traçabilité des consultations.
+[00:27:00] Hélène Martin: Sur le volet juridique et confidentialité, le statut "Confidentiel" doit automatiquement restreindre les droits d'accès aux seuls membres nominatifs du CODIR avec traçabilité des consultations.
 
-[00:41:20] Carlos Simpore: Nous sommes d'accord. Je mets aux voix l'allocation de 280 k€ et le protocole de déploiement progressif. Adopté à l'unanimité.`,
+[00:41:20] Marc Traoré: Nous sommes d'accord. Je mets aux voix l'allocation de 280 k€ et le protocole de déploiement progressif. Adopté à l'unanimité.`,
     transcript_segments: [
       {
-        speaker: 'Carlos Simpore',
+        speaker: 'Marc Traoré',
         time: '00:15',
         timestampSeconds: 15,
         text: 'Bonjour à tous. Ordre du jour chargé ce matin avec trois points cruciaux : l\'atterrissage budgétaire Q3, les arbitrages d\'investissement pour Q4 et la généralisation du projet Reunitool pour nos séances de comités.'
@@ -69,13 +69,13 @@ Points majeurs actés :
         text: 'Techniquement, nous avons validé le raccordement direct aux webhooks n8n. Le traitement asynchrone permet de générer la transcription et le Google Doc en moins de 4 minutes après la fin de la séance. Aucune clé API n\'est exposée sur les postes clients.'
       },
       {
-        speaker: 'Éléonore Vance',
+        speaker: 'Hélène Martin',
         time: '27:00',
         timestampSeconds: 1620,
         text: 'Sur le volet juridique et confidentialité, le statut "Confidentiel" doit automatiquement restreindre les droits d\'accès aux seuls membres nominatifs du CODIR avec traçabilité des consultations.'
       },
       {
-        speaker: 'Carlos Simpore',
+        speaker: 'Marc Traoré',
         time: '41:20',
         timestampSeconds: 2480,
         text: "Nous sommes d'accord. Je mets aux voix l'allocation de 280 k€ et le protocole de déploiement progressif. Adopté à l'unanimité."
@@ -128,7 +128,7 @@ Points majeurs actés :
       },
       {
         id: 'rec-4',
-        responsible: 'Éléonore Vance',
+        responsible: 'Hélène Martin',
         recommendation: 'Mettre à jour le registre des traitements DPO pour intégrer le flux de transcription n8n.',
         due_date: '2026-10-23',
         priority: 'P3',
@@ -142,7 +142,7 @@ Points majeurs actés :
         issue: 'Durée maximale de conservation des fichiers audios temporaires dans le bucket n8n.',
         decision: 'Réduction de 90 jours à 48 heures ouvrées.',
         impact: 'Minimisation stricte des données stockées.',
-        responsible: 'Éléonore Vance',
+        responsible: 'Hélène Martin',
         priority: 'P1'
       }
     ],
@@ -179,7 +179,7 @@ Points majeurs actés :
 Décisions clés :
 - Validation de l'entrée en UAT pour les équipes comptables le 18 octobre.
 - Organisation d'ateliers de double saisie du 20 au 24 octobre.
-- Demande d'un patch d'optimisation sur l'export des écritures analytiques vers NocoDB.`,
+- Demande d'un patch d'optimisation sur l'export des écritures analytiques vers PostgreSQL.`,
     transcript: `[00:00:10] Julien Delmas: Merci à tous d'être connectés sur Zoom. Nous faisons le point sur la recette du module Finance avant la bascule en production de début novembre.
 
 [00:05:22] Stéphane Garnier: Côté technique, 142 cas de tests sur 156 ont été validés avec succès. Les 14 anomalies restantes sont de sévérité 3, principalement des libellés de TVA sur les avoirs fournisseurs.
@@ -269,12 +269,12 @@ Décisions clés :
     duration_minutes: 50,
     channel: 'Alliances & Partenariats',
     platform: 'teams',
-    organizer: 'Carlos Simpore',
-    president: 'Carlos Simpore',
+    organizer: 'Marc Traoré',
+    president: 'Marc Traoré',
     secretary: 'Amina Diallo',
     location: 'Microsoft Teams Web',
     participants: [
-      'Carlos Simpore',
+      'Marc Traoré',
       'Amina Diallo',
       'David Cohen (VP Cloud EMEA)',
       'Hélène Dupuis (Directrice Grands Comptes)',
@@ -286,7 +286,7 @@ Décisions clés :
 Les exigences de Reunitool relatives à l'hébergement hermétique et au respect des certifications ISO 27001 / HDS ont été formellement acceptées par le prestataire.
 
 Les engagements financiers prévoient un palier garanti avec clause de réversibilité complète sous 30 jours sans pénalité.`,
-    transcript: `[00:00:20] Carlos Simpore: Bienvenue David et Hélène. Nous avons des critères non négociables : étanchéité absolue de nos flux audio, hébergement exclusivement en Europe et aucune conservation des transcriptions pour des fins d'apprentissage.
+    transcript: `[00:00:20] Marc Traoré: Bienvenue David et Hélène. Nous avons des critères non négociables : étanchéité absolue de nos flux audio, hébergement exclusivement en Europe et aucune conservation des transcriptions pour des fins d'apprentissage.
 
 [00:03:50] David Cohen: Nous vous confirmons par écrit que vos instances de traitement n8n et vos bases de métadonnées s'exécutent dans nos clusters certifiés SecNumCloud sans accès tiers.
 
@@ -295,7 +295,7 @@ Les engagements financiers prévoient un palier garanti avec clause de réversib
 [00:31:00] Hélène Dupuis: Nous validons ces termes et vous appliquons la grille tarifaire Grand Compte avec un engagement de 3 ans et 22% de remise pérenne.`,
     transcript_segments: [
       {
-        speaker: 'Carlos Simpore',
+        speaker: 'Marc Traoré',
         time: '00:20',
         timestampSeconds: 20,
         text: 'Bienvenue David et Hélène. Nous avons des critères non négociables : étanchéité absolue de nos flux audio, hébergement exclusivement en Europe et aucune conservation des transcriptions pour des fins d\'apprentissage.'
@@ -378,7 +378,7 @@ Les engagements financiers prévoient un palier garanti avec clause de réversib
       'Sarah Mansour (Full-Stack Engineer)',
       'Kevin Ouedraogo (Data Engineer)'
     ],
-    summary: 'Revue complète du workflow n8n de production : capture webhook, découpage audio, appel Whisper optimisé, structuration par template JSON, push dans NocoDB et génération du compte rendu Google Docs. Latence moyenne actuelle : 3 min 40 s.',
+    summary: 'Revue complète du workflow n8n de production : capture webhook, découpage audio, appel Whisper optimisé, structuration par template JSON, push dans PostgreSQL et génération du compte rendu Google Docs. Latence moyenne actuelle : 3 min 40 s.',
     executive_summary: `L'atelier a permis d'aligner l'équipe d'ingénierie sur l'architecture modulaire V1 de Reunitool.
 
 Points forts constatés :
@@ -389,7 +389,7 @@ Points forts constatés :
 
 [00:08:45] Kevin Ouedraogo: Le webhook n8n reçoit soit l'événement 'meeting.recording.ready' avec le fichier audio au format audio/webm opus, soit 'meeting.transcript.ready'. Dès réception, un ID de corrélation unique est renvoyé en 150 millisecondes au client pour confirmation immédiate.
 
-[00:19:30] Sarah Mansour: Dans l'UI web Reunitool, nous interrogeons simplement l'état via GET /api/meetings/:id. Dès que n8n met à jour le statut dans NocoDB (analyzing -> generating_document -> completed), l'utilisateur voit sa page passer à l'état complet en temps réel.
+[00:19:30] Sarah Mansour: Dans l'UI web Reunitool, nous interrogeons simplement l'état via GET /api/meetings/:id. Dès que n8n met à jour le statut dans la base de données (analyzing -> generating_document -> completed), l'utilisateur voit sa page passer à l'état complet en temps réel.
 
 [00:37:10] Alexandre Roux: Nous avons implémenté des retries automatiques sur les appels Google Drive API pour éviter que les quotas transitoires n'interrompent la publication du document.`,
     transcript_segments: [
@@ -409,7 +409,7 @@ Points forts constatés :
         speaker: 'Sarah Mansour',
         time: '19:30',
         timestampSeconds: 1170,
-        text: 'Dans l\'UI web Reunitool, nous interrogeons simplement l\'état via GET /api/meetings/:id. Dès que n8n met à jour le statut dans NocoDB, l\'utilisateur voit sa page passer à l\'état complet sans rechargement.'
+        text: 'Dans l\'UI web Reunitool, nous interrogeons simplement l\'état via GET /api/meetings/:id. Dès que n8n met à jour le statut dans la base de données, l\'utilisateur voit sa page passer à l\'état complet sans rechargement.'
       },
       {
         speaker: 'Alexandre Roux',
@@ -468,12 +468,12 @@ Points forts constatés :
     platform: 'physical',
     organizer: 'Secrétariat Général',
     president: 'Dr. Ousmane Traoré (Président de séance)',
-    secretary: 'Éléonore Vance (Rapporteure)',
+    secretary: 'Hélène Martin (Rapporteure)',
     location: 'Grand Amphithéâtre des Congrès & Capture Audio',
     participants: [
       'Dr. Ousmane Traoré',
-      'Carlos Simpore',
-      'Éléonore Vance',
+      'Marc Traoré',
+      'Hélène Martin',
       'Marc Kaboré',
       'Mme. Mariam Sawadogo (Représentante Ministérielle)',
       '18 Délégués Régionaux'
@@ -486,7 +486,7 @@ L'ordre du jour a porté sur l'adoption des amendements relatifs à la dématér
 Le rapport d'amendements a été consigné dans le registre légal sous le sceau officiel de l'organisation.`,
     transcript: `[00:00:45] Dr. Ousmane Traoré: Honorables délégués, la séance solennelle du Conseil est ouverte. Nous procédons à l'examen article par article des amendements soumis par la commission de modernisation.
 
-[00:14:20] Éléonore Vance: Amendement numéro 1 : inscription de l'outil Reunitool comme dispositif de référence pour l'enregistrement et l'élaboration automatisée des procès-verbaux de comités techniques.
+[00:14:20] Hélène Martin: Amendement numéro 1 : inscription de l'outil Reunitool comme dispositif de référence pour l'enregistrement et l'élaboration automatisée des procès-verbaux de comités techniques.
 
 [00:29:10] Mariam Sawadogo: Le ministère soutient cet amendement sous réserve que les comptes rendus finaux fassent l'objet d'un visa manuscrit ou électronique certifié par le secrétaire de séance avant toute diffusion publique.
 
@@ -499,7 +499,7 @@ Le rapport d'amendements a été consigné dans le registre légal sous le sceau
         text: 'Honorables délégués, la séance solennelle du Conseil est ouverte. Nous procédons à l\'examen article par article des amendements soumis par la commission de modernisation.'
       },
       {
-        speaker: 'Éléonore Vance',
+        speaker: 'Hélène Martin',
         time: '14:20',
         timestampSeconds: 860,
         text: 'Amendement numéro 1 : inscription de l\'outil Reunitool comme dispositif de référence pour l\'enregistrement et l\'élaboration automatisée des procès-verbaux de comités techniques.'
@@ -534,7 +534,7 @@ Le rapport d'amendements a été consigné dans le registre légal sous le sceau
     recommendations: [
       {
         id: 'rec-501',
-        responsible: 'Éléonore Vance',
+        responsible: 'Hélène Martin',
         recommendation: 'Notifier le procès-verbal certifié au Journal Officiel et déposer les actes au greffe.',
         due_date: '2026-10-15',
         priority: 'P1',
@@ -542,7 +542,7 @@ Le rapport d'amendements a été consigné dans le registre légal sous le sceau
       },
       {
         id: 'rec-502',
-        responsible: 'Carlos Simpore',
+        responsible: 'Marc Traoré',
         recommendation: 'Présenter la feuille de route opérationnelle lors de la prochaine conférence des ministres de tutelle.',
         due_date: '2026-11-02',
         priority: 'P2',
@@ -556,7 +556,7 @@ Le rapport d'amendements a été consigné dans le registre légal sous le sceau
         issue: 'Reconnaissance légale des procès-verbaux transcrits via pipeline automatisé.',
         decision: 'Validé avec obligation d\'émargement du secrétaire de séance.',
         impact: 'Réduction de 2 semaines à 4 heures pour la promulgation des décisions.',
-        responsible: 'Éléonore Vance',
+        responsible: 'Hélène Martin',
         priority: 'P1'
       },
       {
@@ -610,7 +610,7 @@ Le rapport d'amendements a été consigné dans le registre légal sous le sceau
 
 [00:01:25] Sarah Mansour: C'est terminé et mergé sur la branche principale. Les filtres Google Meet, Zoom, Teams et Upload sont parfaitement réactifs avec recherche instantanée.
 
-[00:03:00] Kevin Ouedraogo: De mon côté, le mappage NocoDB est validé. Les colonnes Titre, Date_Seance, Synthese, Decisions, statut et lien_docs sont automatiquement sérialisées.
+[00:03:00] Kevin Ouedraogo: De mon côté, le schéma PostgreSQL est validé. Les tables reunions, comptes_rendus et taches_kanban sont automatiquement peuplées par le callback.
 
 [00:06:40] Thomas Leroy: Superbe. Dès la fin de ce standup, l'extension enverra l'audio au webhook n8n pour générer notre compte rendu automatique.`,
     transcript_segments: [
@@ -630,7 +630,7 @@ Le rapport d'amendements a été consigné dans le registre légal sous le sceau
         speaker: 'Kevin Ouedraogo',
         time: '03:00',
         timestampSeconds: 180,
-        text: 'De mon côté, le mappage NocoDB est validé. Les colonnes Titre, Date_Seance, Synthese, Decisions, statut et lien_docs sont automatiquement sérialisées.'
+        text: 'De mon côté, le schéma PostgreSQL est validé. Les tables reunions, comptes_rendus et taches_kanban sont automatiquement peuplées par le callback.'
       },
       {
         speaker: 'Thomas Leroy',
@@ -673,7 +673,7 @@ export const UPCOMING_MEETINGS: UpcomingMeeting[] = [
     time_end: '14:45',
     platform: 'google_meet',
     meeting_url: 'https://meet.google.com/abc-defg-hij',
-    participants: ['Carlos Simpore', 'Thomas Leroy', 'DPO Externe', 'Audit SecNum'],
+    participants: ['Marc Traoré', 'Thomas Leroy', 'DPO Externe', 'Audit SecNum'],
     is_ready_to_record: true
   },
   {
@@ -683,7 +683,7 @@ export const UPCOMING_MEETINGS: UpcomingMeeting[] = [
     time_end: '17:00',
     platform: 'teams',
     meeting_url: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_xyz',
-    participants: ['Carlos Simpore', 'Amina Diallo', 'Délégué Abidjan', 'Délégué Dakar'],
+    participants: ['Marc Traoré', 'Amina Diallo', 'Délégué Abidjan', 'Délégué Dakar'],
     is_ready_to_record: true
   },
   {

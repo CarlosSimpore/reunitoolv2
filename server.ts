@@ -80,7 +80,12 @@ function resetLoginRateLimit(ip: string, email: string) {
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), interest-cohort=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' ws: wss: https:; frame-ancestors 'none';"
+  );
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -152,7 +157,7 @@ async function authenticate(req: express.Request, res: express.Response, next: e
   // 1. Chrome extension token header
   const tokenHeader = req.headers['x-reunitool-token'] as string | undefined;
   if (tokenHeader) {
-    const valid = tokenStore.validate(tokenHeader);
+    const valid = await tokenStore.validate(tokenHeader);
     if (!valid) {
       return res.status(401).json({ error: 'Token de jumelage extension invalide ou expiré' });
     }
@@ -163,8 +168,8 @@ async function authenticate(req: express.Request, res: express.Response, next: e
     }
     req.user = user;
     req.tenantContext = {
-      orgId: valid.orgId,
-      userId: valid.userId,
+      orgId: user.organisation_id || valid.orgId,
+      userId: user.id || valid.userId,
       role: user.role
     };
     return next();
@@ -651,6 +656,7 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
   }
 
   try {
+    let createdKey: string | null = null;
     let storageUrl = req.body.storage_url;
     let mimeType = req.file?.mimetype || req.body.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -664,6 +670,7 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
       });
       fs.rmSync(req.file.path, { force: true });
       storageUrl = saved.storageUrl;
+      createdKey = saved.key;
     } else if (req.body.file_base64) {
       const content = Buffer.from(req.body.file_base64, 'base64');
       const saved = await storageProvider.save({
@@ -673,6 +680,7 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
         mimeType
       });
       storageUrl = saved.storageUrl;
+      createdKey = saved.key;
     } else if (!storageUrl) {
       // Auto-generate a starter template artifact in server storage so no client spoofing is allowed
       const starterContent = Buffer.from(req.body.contenu_markdown || `# ${name}\n\nModèle officiel ministériel.`);
@@ -683,25 +691,35 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
         mimeType: 'text/markdown'
       });
       storageUrl = saved.storageUrl;
+      createdKey = saved.key;
       mimeType = 'text/markdown';
     }
 
     const repo = getMeetingRepository();
-    const template = await repo.createTemplate(req.tenantContext, {
-      name,
-      description: req.body.description || req.body.contenu_markdown,
-      document_type: req.body.document_type || req.body.type_reunion || 'REUNION_STANDARD',
-      storage_url: storageUrl,
-      mime_type: mimeType,
-      active: req.body.active !== undefined ? Boolean(req.body.active) : true,
-      version: 1
-    });
+    let template;
+    try {
+      template = await repo.createTemplate(req.tenantContext, {
+        name,
+        description: req.body.description || req.body.contenu_markdown,
+        document_type: req.body.document_type || req.body.type_reunion || 'REUNION_STANDARD',
+        storage_url: storageUrl,
+        storage_key: createdKey || storageUrl,
+        mime_type: mimeType,
+        active: req.body.active !== undefined ? Boolean(req.body.active) : true,
+        version: 1
+      });
+    } catch (dbErr) {
+      if (createdKey) {
+        await storageProvider.delete(createdKey).catch(() => {});
+      }
+      throw dbErr;
+    }
 
     await repo.addAuditEvent(req.tenantContext, {
       reunion_id: null,
       type_action: 'template_changed',
       description: `Modèle de document "${name}" (v1) créé avec succès`,
-      details: { template_id: template.id, storage_url: storageUrl }
+      details: { template_id: template.id, storage_url: storageUrl, storage_key: createdKey || storageUrl }
     }).catch(() => {});
 
     return res.status(201).json({ template });
@@ -721,6 +739,7 @@ app.post('/api/templates/:id/versions', authenticate, requireCap('template.manag
   if (!file && !req.body.file_base64) {
     return res.status(400).json({ error: 'Fichier DOCX requis pour créer une nouvelle version' });
   }
+  let savedKey: string | null = null;
   try {
     const repo = getMeetingRepository();
     const content = file ? fs.readFileSync(file.path) : Buffer.from(req.body.file_base64, 'base64');
@@ -731,17 +750,27 @@ app.post('/api/templates/:id/versions', authenticate, requireCap('template.manag
       mimeType: file ? file.mimetype : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     });
     if (file) fs.rmSync(file.path, { force: true });
+    savedKey = saved.key;
 
-    const updated = await repo.createTemplateVersion(req.tenantContext, req.params.id, {
-      storage_url: saved.storageUrl,
-      mime_type: file?.mimetype
-    });
+    let updated;
+    try {
+      updated = await repo.createTemplateVersion(req.tenantContext, req.params.id, {
+        storage_url: saved.storageUrl,
+        storage_key: saved.key,
+        mime_type: file?.mimetype
+      });
+    } catch (dbErr) {
+      if (savedKey) {
+        await storageProvider.delete(savedKey).catch(() => {});
+      }
+      throw dbErr;
+    }
 
     await repo.addAuditEvent(req.tenantContext, {
       reunion_id: null,
       type_action: 'template_changed',
       description: `Nouvelle version v${updated.version} téléversée pour le modèle "${updated.name}"`,
-      details: { template_id: updated.id, version: updated.version, storage_url: saved.storageUrl }
+      details: { template_id: updated.id, version: updated.version, storage_url: saved.storageUrl, storage_key: saved.key }
     }).catch(() => {});
 
     return res.status(201).json({ template: updated });
@@ -756,6 +785,32 @@ app.patch('/api/templates/:id', authenticate, requireCap('template.manage'), asy
     const repo = getMeetingRepository();
     const updated = await repo.updateTemplate(req.tenantContext, req.params.id, req.body);
     return res.json({ template: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.get('/api/templates/:id/download', authenticate, requireCap('template.read'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const template = await repo.getTemplate(req.tenantContext, req.params.id);
+    if (!template) {
+      return res.status(404).json({ error: 'Modèle introuvable' });
+    }
+
+    const key = template.storage_key || template.storage_url;
+    if (storageProvider.driver === 's3') {
+      const signedUrl = await storageProvider.getSignedUrl(key, 900);
+      return res.redirect(302, signedUrl);
+    }
+
+    res.setHeader('Content-Type', template.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(template.name)}.docx"`);
+    const stream = await storageProvider.getStream(key);
+    if (!stream) {
+      return res.status(404).json({ error: 'Contenu du modèle introuvable sur le stockage' });
+    }
+    return stream.pipe(res);
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
   }
@@ -798,21 +853,28 @@ app.post('/api/meetings/:id/files', authenticate, requireCap('attachment.add'), 
     });
     fs.rmSync(file.path, { force: true });
 
-    const attachment = await repo.addFichierSession(req.tenantContext, {
-      reunion_id: meeting.reunion.id,
-      type_fichier: typeFichier,
-      nom_fichier: file.originalname,
-      storage_url: saved.storageUrl,
-      taille_octets: file.size,
-      mime_type: file.mimetype,
-      inclure_ia: inclureIa
-    });
+    let attachment;
+    try {
+      attachment = await repo.addFichierSession(req.tenantContext, {
+        reunion_id: meeting.reunion.id,
+        type_fichier: typeFichier,
+        nom_fichier: file.originalname,
+        storage_url: saved.storageUrl,
+        storage_key: saved.key,
+        taille_octets: file.size,
+        mime_type: file.mimetype,
+        inclure_ia: inclureIa
+      });
+    } catch (dbErr) {
+      await storageProvider.delete(saved.key).catch(() => {});
+      throw dbErr;
+    }
 
     await repo.addAuditEvent(req.tenantContext, {
       reunion_id: meeting.reunion.id,
       type_action: 'attachment_added',
       description: `Pièce jointe "${file.originalname}" ajoutée (inclure dans l'IA: ${inclureIa ? 'Oui' : 'Non'})`,
-      details: { filename: file.originalname, type: typeFichier, size: file.size, inclure_ia: inclureIa }
+      details: { filename: file.originalname, type: typeFichier, size: file.size, inclure_ia: inclureIa, storage_key: saved.key }
     }).catch(() => {});
 
     return res.status(201).json({ attachment });
@@ -832,6 +894,61 @@ app.get('/api/meetings/:id/files', authenticate, requireCap('meeting.read'), asy
   }
 });
 
+// Download / stream file directly with access control
+app.get('/api/meetings/:id/files/:fileId/download', authenticate, requireCap('meeting.read'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const file = await repo.getFichierSession(req.tenantContext, req.params.fileId);
+    if (!file || file.reunion_id !== req.params.id) {
+      return res.status(404).json({ error: 'Fichier introuvable' });
+    }
+
+    const key = file.storage_key || file.storage_url;
+    if (storageProvider.driver === 's3') {
+      const signedUrl = await storageProvider.getSignedUrl(key, 900);
+      return res.redirect(302, signedUrl);
+    }
+
+    // Local storage driver: stream directly with Content-Disposition
+    res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.nom_fichier)}"`);
+    const stream = await storageProvider.getStream(key);
+    if (!stream) {
+      return res.status(404).json({ error: 'Contenu du fichier introuvable sur le stockage' });
+    }
+    return stream.pipe(res);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+// Alias for general file download
+app.get('/api/files/:fileId/download', authenticate, async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const file = await repo.getFichierSession(req.tenantContext, req.params.fileId);
+    if (!file) {
+      return res.status(404).json({ error: 'Fichier introuvable' });
+    }
+
+    const key = file.storage_key || file.storage_url;
+    if (storageProvider.driver === 's3') {
+      const signedUrl = await storageProvider.getSignedUrl(key, 900);
+      return res.redirect(302, signedUrl);
+    }
+
+    res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.nom_fichier)}"`);
+    const stream = await storageProvider.getStream(key);
+    if (!stream) {
+      return res.status(404).json({ error: 'Contenu du fichier introuvable sur le stockage' });
+    }
+    return stream.pipe(res);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
 app.get('/api/meetings/:id/files/:fileId', authenticate, requireCap('meeting.read'), async (req, res) => {
   try {
     const repo = getMeetingRepository();
@@ -840,18 +957,16 @@ app.get('/api/meetings/:id/files/:fileId', authenticate, requireCap('meeting.rea
       return res.status(404).json({ error: 'Fichier introuvable' });
     }
 
+    const key = file.storage_key || file.storage_url;
+    if (storageProvider.driver === 's3') {
+      const signedUrl = await storageProvider.getSignedUrl(key, 900);
+      return res.redirect(302, signedUrl);
+    }
+
     res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.nom_fichier)}"`);
 
-    // If local file path
-    if (file.storage_url.startsWith('/uploads/')) {
-      const localPath = path.join(config.dataDir, file.storage_url);
-      if (fs.existsSync(localPath)) {
-        return res.sendFile(localPath);
-      }
-    }
-
-    const stream = await storageProvider.getStream(file.storage_url);
+    const stream = await storageProvider.getStream(key);
     if (!stream) {
       return res.status(404).json({ error: 'Contenu du fichier introuvable sur le stockage' });
     }
@@ -989,21 +1104,27 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
         mimeType: mediaFile.mimetype
       });
 
-      await repo.addFichierSession(tenantContext, {
-        reunion_id: reunion.id,
-        type_fichier: 'audio_source',
-        nom_fichier: mediaFile.originalname || 'recording.webm',
-        storage_url: savedAudio.storageUrl,
-        taille_octets: mediaFile.size,
-        mime_type: mediaFile.mimetype,
-        inclure_ia: true
-      }).catch(e => console.warn('[REUNItool File Add Warning]', e));
+      try {
+        await repo.addFichierSession(tenantContext, {
+          reunion_id: reunion.id,
+          type_fichier: 'audio_source',
+          nom_fichier: mediaFile.originalname || 'recording.webm',
+          storage_url: savedAudio.storageUrl,
+          storage_key: savedAudio.key,
+          taille_octets: mediaFile.size,
+          mime_type: mediaFile.mimetype,
+          inclure_ia: true
+        });
+      } catch (dbErr) {
+        await storageProvider.delete(savedAudio.key).catch(() => {});
+        throw dbErr;
+      }
 
       await repo.addAuditEvent(tenantContext, {
         reunion_id: reunion.id,
         type_action: 'audio_added',
         description: `Enregistrement audio téléversé (${(mediaFile.size / 1024 / 1024).toFixed(1)} Mo)`,
-        details: { mime: mediaFile.mimetype, size: mediaFile.size, storage_url: savedAudio.storageUrl }
+        details: { mime: mediaFile.mimetype, size: mediaFile.size, storage_url: savedAudio.storageUrl, storage_key: savedAudio.key }
       }).catch(() => {});
     }
 
@@ -1016,15 +1137,21 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
         content: photoBuffer,
         mimeType: pf.mimetype
       });
-      await repo.addFichierSession(tenantContext, {
-        reunion_id: reunion.id,
-        type_fichier: 'photo_note',
-        nom_fichier: pf.originalname,
-        storage_url: savedPhoto.storageUrl,
-        taille_octets: pf.size,
-        mime_type: pf.mimetype,
-        inclure_ia: true
-      }).catch(e => console.warn('[REUNItool Photo Add Warning]', e));
+      try {
+        await repo.addFichierSession(tenantContext, {
+          reunion_id: reunion.id,
+          type_fichier: 'photo_note',
+          nom_fichier: pf.originalname,
+          storage_url: savedPhoto.storageUrl,
+          storage_key: savedPhoto.key,
+          taille_octets: pf.size,
+          mime_type: pf.mimetype,
+          inclure_ia: true
+        });
+      } catch (dbErr) {
+        await storageProvider.delete(savedPhoto.key).catch(() => {});
+        throw dbErr;
+      }
     }
 
     // 3. Forward to n8n intake webhook if configured
@@ -1195,8 +1322,8 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
 /* n8n BIDIRECTIONAL CALLBACK                                                */
 /* ========================================================================== */
 
-app.post('/api/v1/n8n/callback', async (req, res) => {
-  const secretHeader = req.headers['x-webhook-secret'] as string | undefined;
+const n8nCallbackHandler = async (req: express.Request, res: express.Response) => {
+  const secretHeader = (req.headers['x-reunitool-callback-secret'] || req.headers['x-webhook-secret']) as string | undefined;
 
   if (process.env.NODE_ENV === 'production' && !config.n8nCallbackSecret) {
     return res.status(500).json({ error: 'Secret de callback non configuré sur le serveur de production' });
@@ -1237,6 +1364,23 @@ app.post('/api/v1/n8n/callback', async (req, res) => {
       return res.status(404).json({ error: err.message });
     }
     return res.status(500).json({ error: err?.message || 'Erreur lors du traitement du callback' });
+  }
+};
+
+app.post('/api/v1/n8n/callback', n8nCallbackHandler);
+app.post('/api/meetings/process/callback', n8nCallbackHandler);
+
+/* ========================================================================== */
+/* DASHBOARD METRICS                                                          */
+/* ========================================================================== */
+
+app.get('/api/dashboard/metrics', authenticate, requireCap('meeting.read'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const metrics = await repo.getDashboardMetrics(req.tenantContext);
+    return res.json(metrics);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
   }
 });
 
@@ -1480,8 +1624,8 @@ app.patch('/api/kanban/:taskId', authenticate, requireCap('kanban.update'), asyn
 /* CHROME EXTENSION PAIRING                                                   */
 /* ========================================================================== */
 
-app.post('/api/extension/pairing-code', authenticate, (req, res) => {
-  const result = tokenStore.createPairingCode({
+app.post('/api/extension/pairing-code', authenticate, async (req, res) => {
+  const result = await tokenStore.createPairingCode({
     orgId: req.tenantContext.orgId,
     userId: req.tenantContext.userId,
     role: req.tenantContext.role
@@ -1489,10 +1633,10 @@ app.post('/api/extension/pairing-code', authenticate, (req, res) => {
   return res.json(result);
 });
 
-app.post('/api/extension/pair', (req, res) => {
+app.post('/api/extension/pair', async (req, res) => {
   const { code, label } = req.body;
   if (!code) return res.status(400).json({ error: 'Code de jumelage requis' });
-  const result = tokenStore.redeemPairingCode(code, label || 'Chrome Extension');
+  const result = await tokenStore.redeemPairingCode(code, label || 'Chrome Extension');
   if (!result) return res.status(401).json({ error: 'Code de jumelage invalide ou expiré' });
   return res.json({ success: true, token: result.token });
 });
@@ -1501,13 +1645,13 @@ app.get('/api/extension/tokens', authenticate, (_req, res) => {
   return res.json(tokenStore.list());
 });
 
-app.delete('/api/extension/tokens/:id', authenticate, (req, res) => {
-  const ok = tokenStore.revoke(req.params.id);
+app.delete('/api/extension/tokens/:id', authenticate, async (req, res) => {
+  const ok = await tokenStore.revoke(req.params.id);
   return res.json({ success: ok });
 });
 
-// Static files for uploaded meeting attachments
-app.use('/uploads', express.static(uploadsDir));
+// All file downloads and media streams must pass through authenticated routes (/api/meetings/:id/files/:fileId/download or /api/files/:fileId/download).
+// Public /uploads static exposure is strictly forbidden for confidential ministerial assets.
 
 // Production static frontend serving
 const distPath = path.resolve(process.cwd(), 'dist');

@@ -58,36 +58,28 @@ Authorization: Bearer <N8N_WEBHOOK_SECRET>
 | `is_confidentiel` | `Boolean` | `"true"` ou `"false"` (flag de confidentialité) |
 | `participants` | `JSON Array` | Ex: `["Jean Dupont", "Marie Curie"]` |
 | `type_canal` | `String` | `extension_chrome` \| `magnetophone_web` \| `depot_drive` |
-| `capture_mode` | `String` | `audio` \| `video` |
-| `mime_type` | `String` | Ex: `audio/webm;codecs=opus` ou `video/webm;codecs=vp9,opus` |
-| `file` ou `media_file` | `Binary` | Fichier audio ou vidéo enregistré |
-| `audio_file` | `Binary` | Alias rétro-compatible du fichier média |
+| `capture_mode` | `String` | `audio` |
+| `mime_type` | `String` | Ex: `audio/webm;codecs=opus` |
+| `file` ou `media_file` | `Binary` | Fichier audio enregistré |
+| `audio_file` | `Binary` | Alias rétro-compatible du fichier audio |
 | `photo_note_0`, `photo_note_1` | `Binary` | Photos de notes de séance manuscrites (optionnel) |
 
 ---
 
-## 3. Extraction Audio Vidéo dans n8n (FFmpeg)
-
-Si `capture_mode == 'video'`, n8n exécute un nœud **Execute Command** pour extraire la piste audio avant d'appeler Whisper :
-
-```bash
-ffmpeg -i input_recording.webm -vn -acodec libmp3lame -b:a 64k -ar 16000 output_audio.mp3
-```
-
----
-
-## 4. Contrat Callback (n8n -> REUNItool)
+## 3. Contrat Callback (n8n -> REUNItool)
 
 Dès que la transcription, la synthèse et la génération documentaire sont terminées, n8n effectue un appel HTTP POST vers REUNItool.
 
 ### Point de terminaison
 `POST {{PUBLIC_APP_URL}}/api/v1/n8n/callback`
+*(Alias accepté pour rétro-compatibilité : `/api/meetings/process/callback`)*
 
 ### Authentification
-En-tête HTTP obligatoire :
+En-tête HTTP officiel :
 ```http
-X-Webhook-Secret: <N8N_CALLBACK_SECRET>
+X-Reunitool-Callback-Secret: <N8N_CALLBACK_SECRET>
 ```
+*(L'en-tête `X-Webhook-Secret: <N8N_CALLBACK_SECRET>` est également accepté pour compatibilité).*
 
 ### Schéma JSON du Payload de Succès
 

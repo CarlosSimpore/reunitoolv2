@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { IMeetingRepository } from './repository';
 import type {
   AuditEventType,
+  DashboardMetrics,
   DbAuditEvent,
   DbCompteRendu,
   DbDocumentTemplate,
@@ -757,6 +758,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       type_fichier: DbFichierSession['type_fichier'];
       nom_fichier: string;
       storage_url: string;
+      storage_key?: string;
       taille_octets?: number;
       mime_type?: string;
       inclure_ia?: boolean;
@@ -774,6 +776,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       type_fichier: params.type_fichier,
       nom_fichier: params.nom_fichier,
       storage_url: params.storage_url,
+      storage_key: params.storage_key || params.storage_url,
       taille_octets: params.taille_octets,
       mime_type: params.mime_type,
       inclure_ia: params.inclure_ia !== false,
@@ -833,6 +836,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       description?: string;
       document_type: string;
       storage_url: string;
+      storage_key?: string;
       mime_type: string;
       active?: boolean;
       version?: number;
@@ -847,6 +851,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       description: params.description,
       document_type: params.document_type || 'REUNION_STANDARD',
       storage_url: params.storage_url,
+      storage_key: params.storage_key || params.storage_url,
       mime_type: params.mime_type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       active: params.active !== false,
       version: params.version || 1,
@@ -888,16 +893,49 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   async createTemplateVersion(
     context: TenantContext,
     templateId: string,
-    params: { storage_url: string; mime_type?: string; version?: number }
+    params: { storage_url: string; storage_key?: string; mime_type?: string; version?: number }
   ): Promise<DbDocumentTemplate> {
     const t = this.templates.get(templateId);
     if (!t || t.organisation_id !== context.orgId) throw new Error('Template introuvable');
     const nextVersion = params.version !== undefined ? params.version : (t.version || 1) + 1;
     t.storage_url = params.storage_url;
+    t.storage_key = params.storage_key || params.storage_url;
     if (params.mime_type) t.mime_type = params.mime_type;
     t.version = nextVersion;
     t.updated_at = new Date().toISOString();
     return t;
+  }
+
+  async getDashboardMetrics(context: TenantContext): Promise<DashboardMetrics> {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    const todayStr = now.toISOString().split('T')[0];
+
+    const orgReunions = Array.from(this.reunions.values()).filter(r => r.organisation_id === context.orgId);
+    
+    const meetingsThisMonth = orgReunions.filter(r => {
+      const d = new Date(r.date_reunion);
+      return !isNaN(d.getTime()) && d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+    }).length;
+
+    const toReview = orgReunions.filter(r => r.statut === 'A_REVISER').length;
+
+    const overdueActions = Array.from(this.kanbanTasks.values()).filter(t => 
+      t.organisation_id === context.orgId &&
+      t.statut !== 'TERMINE' &&
+      t.echeance &&
+      t.echeance < todayStr
+    ).length;
+
+    const validatedReports = orgReunions.filter(r => r.statut === 'VALIDE').length;
+
+    return {
+      meetings_this_month: meetingsThisMonth,
+      to_review: toReview,
+      overdue_actions: overdueActions,
+      validated_reports: validatedReports
+    };
   }
 
   // Audit Events

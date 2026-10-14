@@ -63,6 +63,24 @@ export default function App() {
 
   useEffect(() => {
     checkAuth();
+
+    // Global 401 fetch interceptor for expired sessions
+    const originalFetch = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      if (response.status === 401) {
+        const url = typeof args[0] === 'string' ? args[0] : (args[0] as Request).url;
+        // Do not loop on /api/auth/me or login
+        if (!url.includes('/api/auth/login') && !url.includes('/api/auth/me')) {
+          setCurrentUser(null);
+        }
+      }
+      return response;
+    };
+
+    return () => {
+      window.fetch = originalFetch;
+    };
   }, []);
 
   // Modal triggers

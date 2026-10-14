@@ -35,22 +35,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateToActions,
   onNavigateToDocuments
 }) => {
+  const [apiMetrics, setApiMetrics] = React.useState<{
+    meetings_this_month: number;
+    to_review: number;
+    overdue_actions: number;
+    validated_reports: number;
+  } | null>(null);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    fetch('/api/dashboard/metrics', { credentials: 'include' })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (isMounted && data) {
+          setApiMetrics(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [meetings]);
+
   const now = new Date();
   const currentMonth = now.getMonth();
   const currentYear = now.getFullYear();
   const todayStr = now.toISOString().split('T')[0];
 
-  const meetingsThisMonth = meetings.filter(m => {
+  const meetingsThisMonth = apiMetrics?.meetings_this_month ?? meetings.filter(m => {
     if (!m.date) return false;
     const d = new Date(m.date);
     return !isNaN(d.getTime()) && d.getMonth() === currentMonth && d.getFullYear() === currentYear;
   }).length;
 
-  const meetingsToReview = meetings.filter(m =>
-    m.statut === 'A_REVISER' || m.status === 'processing' || m.status === 'uploading'
+  const meetingsToReview = apiMetrics?.to_review ?? meetings.filter(m =>
+    m.statut === 'A_REVISER'
   ).length;
 
-  const overdueActionsCount = meetings.reduce((acc, m) => {
+  const overdueActionsCount = apiMetrics?.overdue_actions ?? meetings.reduce((acc, m) => {
     const overdue = (m.recommendations || []).filter(r => {
       if (r.status === 'done') return false;
       if (!r.due_date) return false;
@@ -59,8 +81,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return acc + overdue.length;
   }, 0);
 
-  const validatedReportsCount = meetings.filter(m =>
-    m.statut === 'VALIDE' || m.status === 'completed'
+  const validatedReportsCount = apiMetrics?.validated_reports ?? meetings.filter(m =>
+    m.statut === 'VALIDE'
   ).length;
 
   const renderPlatformBadge = (platform: MeetingPlatform) => {
@@ -212,18 +234,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Upcoming / Ready to record */}
+      {/* Réunions à venir */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             <h2 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              Upcoming / Ready to record
+              Réunions à venir
             </h2>
           </div>
-          <span className="text-xs text-neutral-400">
-            Calendar integration & extension detection
-          </span>
         </div>
 
         {upcomingMeetings.length > 0 ? (
@@ -273,7 +292,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ) : (
           <div className="p-6 rounded-xl border border-dashed border-neutral-200 dark:border-neutral-800 bg-white/50 dark:bg-neutral-900/40 text-center space-y-2">
             <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">
-              Aucune séance à venir synchronisée
+              Aucune réunion planifiée
             </p>
             <p className="text-[11px] text-neutral-400 max-w-sm mx-auto">
               Utilisez le bouton "Enregistrer une séance" ou lancez la capture directement depuis Google Meet avec l'extension Chrome.

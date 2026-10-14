@@ -78,8 +78,11 @@ REUNItool intègre un paramètre de rétention au niveau organisation : `audio_r
 - **Commande de purge programmée (Cron)** :
   ```bash
   # Exécuté chaque nuit
-  node scripts/purge-expired-audio.js --dry-run=false
+  npm run retention:run
   ```
+
+> [!NOTE]
+> **Périmètre Pilote vs Déploiement Cible Production** : Pour le pilote institutionnel en environnement contrôlé, les sauvegardes s'appuient sur des dumps compressés quotidiens PostgreSQL et le stockage d'objets S3/MinIO avec versioning. Les mécanismes de haute disponibilité multi-sites (Point-In-Time-Recovery WAL-G continu, réplication cross-région WORM) sont recommandés pour la cible infogérée nationale post-pilote.
 
 ---
 

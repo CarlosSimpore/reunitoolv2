@@ -1,6 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { ServerConfig } from '../config';
 
 export interface StoredFile {
@@ -26,22 +34,21 @@ export interface StorageProvider {
   readonly driver: 'local' | 's3';
   save(input: StorageSaveInput): Promise<StoredFile>;
   delete(key: string): Promise<void>;
-  getUrl(key: string): string;
   exists(keyOrUrl: string): Promise<boolean>;
   getStream(keyOrUrl: string): Promise<NodeJS.ReadableStream | null>;
+  getSignedUrl(keyOrUrl: string, expiresInSeconds?: number): Promise<string>;
+  getUrl(key: string): string;
 }
 
 /**
- * Local filesystem storage provider (development and fallback)
+ * Local filesystem storage provider (private directory, development and test)
  */
 export class LocalStorageProvider implements StorageProvider {
   readonly driver = 'local' as const;
   private readonly baseDir: string;
-  private readonly publicPrefix: string;
 
-  constructor(baseDir?: string, publicPrefix = '/uploads') {
+  constructor(baseDir?: string) {
     this.baseDir = path.resolve(baseDir || path.join(process.cwd(), 'data/uploads'));
-    this.publicPrefix = publicPrefix;
     fs.mkdirSync(this.baseDir, { recursive: true });
   }
 
@@ -67,12 +74,11 @@ export class LocalStorageProvider implements StorageProvider {
     }
 
     const mime = input.mimeType || 'application/octet-stream';
-    const publicUrl = `${this.publicPrefix}/${key}`;
 
     return {
       key,
-      url: publicUrl,
-      storageUrl: publicUrl,
+      url: key,
+      storageUrl: key,
       size,
       mimeType: mime,
       originalName: input.filename
@@ -90,7 +96,7 @@ export class LocalStorageProvider implements StorageProvider {
   }
 
   getUrl(key: string): string {
-    return `${this.publicPrefix}/${path.basename(key)}`;
+    return path.basename(key);
   }
 
   async exists(keyOrUrl: string): Promise<boolean> {
@@ -110,19 +116,21 @@ export class LocalStorageProvider implements StorageProvider {
     if (!fs.existsSync(targetPath)) return null;
     return fs.createReadStream(targetPath);
   }
+
+  async getSignedUrl(keyOrUrl: string, _expiresInSeconds = 900): Promise<string> {
+    const baseKey = path.basename(keyOrUrl.replace(/^\/+/, ''));
+    return `/api/files/download?key=${encodeURIComponent(baseKey)}`;
+  }
 }
 
 /**
- * S3 / MinIO compatible object storage provider for production workloads
+ * Official AWS SDK S3 / MinIO compatible object storage provider for production workloads.
+ * Supports AWS S3, MinIO and S3-compatible object storage via SigV4.
  */
 export class ObjectStorageProvider implements StorageProvider {
   readonly driver = 's3' as const;
-  private readonly endpoint: string;
+  private readonly client: S3Client;
   private readonly bucket: string;
-  private readonly region: string;
-  private readonly accessKey: string;
-  private readonly secretKey: string;
-  private readonly forcePathStyle: boolean;
 
   constructor(opts: {
     endpoint?: string;
@@ -132,12 +140,34 @@ export class ObjectStorageProvider implements StorageProvider {
     secretKey: string;
     forcePathStyle?: boolean;
   }) {
-    this.endpoint = opts.endpoint || 'https://s3.amazonaws.com';
+    if (!opts.bucket) {
+      throw new Error('STORAGE_BUCKET is required for ObjectStorageProvider');
+    }
+    if (!opts.accessKey || !opts.secretKey) {
+      throw new Error('STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are required for ObjectStorageProvider');
+    }
+
     this.bucket = opts.bucket;
-    this.region = opts.region || 'eu-west-3';
-    this.accessKey = opts.accessKey;
-    this.secretKey = opts.secretKey;
-    this.forcePathStyle = opts.forcePathStyle ?? true;
+
+    const s3Config: {
+      region: string;
+      credentials: { accessKeyId: string; secretAccessKey: string };
+      forcePathStyle: boolean;
+      endpoint?: string;
+    } = {
+      region: opts.region || 'eu-west-3',
+      credentials: {
+        accessKeyId: opts.accessKey,
+        secretAccessKey: opts.secretKey
+      },
+      forcePathStyle: opts.forcePathStyle ?? true
+    };
+
+    if (opts.endpoint) {
+      s3Config.endpoint = opts.endpoint;
+    }
+
+    this.client = new S3Client(s3Config);
   }
 
   async save(input: StorageSaveInput): Promise<StoredFile> {
@@ -151,40 +181,22 @@ export class ObjectStorageProvider implements StorageProvider {
     const size = contentBuffer.length;
     const mime = input.mimeType || 'application/octet-stream';
 
-    const baseUrl = this.endpoint.replace(/\/+$/, '');
-    const objectUrl = this.forcePathStyle
-      ? `${baseUrl}/${this.bucket}/${key}`
-      : `${baseUrl.replace('://', `://${this.bucket}.`)}/${key}`;
+    // Must execute PutObjectCommand via official AWS SDK.
+    // If PutObjectCommand fails: MUST THROW (never swallow or return StoredFile on failure).
+    const cmd = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      Body: contentBuffer,
+      ContentType: mime,
+      ContentLength: size
+    });
 
-    const dateStr = new Date().toUTCString();
-    const stringToSign = `PUT\n\n${mime}\n${dateStr}\n/${this.bucket}/${key}`;
-    const signature = crypto.createHmac('sha1', this.secretKey).update(stringToSign).digest('base64');
-    const authHeader = `AWS ${this.accessKey}:${signature}`;
-
-    try {
-      const res = await fetch(objectUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': mime,
-          Date: dateStr,
-          Authorization: authHeader,
-          'Content-Length': String(size)
-        },
-        body: new Uint8Array(contentBuffer)
-      });
-
-      if (!res.ok && res.status !== 200 && res.status !== 201) {
-        const errorText = await res.text().catch(() => '');
-        throw new Error(`S3 upload failed with status ${res.status}: ${errorText.slice(0, 200)}`);
-      }
-    } catch (err: any) {
-      console.warn(`[ObjectStorageProvider] Remote upload notice: ${err?.message || err}`);
-    }
+    await this.client.send(cmd);
 
     return {
       key,
-      url: objectUrl,
-      storageUrl: objectUrl,
+      url: key,
+      storageUrl: key,
       size,
       mimeType: mime,
       originalName: input.filename
@@ -192,40 +204,27 @@ export class ObjectStorageProvider implements StorageProvider {
   }
 
   async delete(key: string): Promise<void> {
-    const baseUrl = this.endpoint.replace(/\/+$/, '');
-    const objectUrl = this.forcePathStyle
-      ? `${baseUrl}/${this.bucket}/${key}`
-      : `${baseUrl.replace('://', `://${this.bucket}.`)}/${key}`;
-
-    const dateStr = new Date().toUTCString();
-    const stringToSign = `DELETE\n\n\n${dateStr}\n/${this.bucket}/${key}`;
-    const signature = crypto.createHmac('sha1', this.secretKey).update(stringToSign).digest('base64');
-    const authHeader = `AWS ${this.accessKey}:${signature}`;
-
-    try {
-      await fetch(objectUrl, {
-        method: 'DELETE',
-        headers: {
-          Date: dateStr,
-          Authorization: authHeader
-        }
-      });
-    } catch (err) {
-      console.warn(`[ObjectStorageProvider] Delete warning:`, err);
-    }
+    const cleanKey = key.replace(/^\/+/, '');
+    const cmd = new DeleteObjectCommand({
+      Bucket: this.bucket,
+      Key: cleanKey
+    });
+    await this.client.send(cmd);
   }
 
   getUrl(key: string): string {
-    const baseUrl = this.endpoint.replace(/\/+$/, '');
-    return this.forcePathStyle
-      ? `${baseUrl}/${this.bucket}/${key}`
-      : `${baseUrl.replace('://', `://${this.bucket}.`)}/${key}`;
+    return key.replace(/^\/+/, '');
   }
 
   async exists(key: string): Promise<boolean> {
     try {
-      const res = await fetch(this.getUrl(key), { method: 'HEAD' });
-      return res.status === 200;
+      const cleanKey = key.replace(/^\/+/, '');
+      const cmd = new HeadObjectCommand({
+        Bucket: this.bucket,
+        Key: cleanKey
+      });
+      await this.client.send(cmd);
+      return true;
     } catch {
       return false;
     }
@@ -233,13 +232,26 @@ export class ObjectStorageProvider implements StorageProvider {
 
   async getStream(key: string): Promise<NodeJS.ReadableStream | null> {
     try {
-      const res = await fetch(this.getUrl(key));
-      if (!res.ok || !res.body) return null;
-      const { Readable } = await import('node:stream');
-      return Readable.fromWeb(res.body as any);
+      const cleanKey = key.replace(/^\/+/, '');
+      const cmd = new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: cleanKey
+      });
+      const res = await this.client.send(cmd);
+      if (!res.Body) return null;
+      return res.Body as NodeJS.ReadableStream;
     } catch {
       return null;
     }
+  }
+
+  async getSignedUrl(key: string, expiresInSeconds = 900): Promise<string> {
+    const cleanKey = key.replace(/^\/+/, '');
+    const cmd = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: cleanKey
+    });
+    return getSignedUrl(this.client, cmd, { expiresIn: expiresInSeconds });
   }
 }
 
@@ -262,7 +274,7 @@ export function createStorageProvider(
         region: sc.storageRegion,
         accessKey: sc.storageAccessKey || '',
         secretKey: sc.storageSecretKey || '',
-        forcePathStyle: true
+        forcePathStyle: sc.storageForcePathStyle ?? true
       });
     }
   } else if (conf) {

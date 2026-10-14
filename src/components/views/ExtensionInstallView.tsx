@@ -202,7 +202,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                 </div>
                 <span className="text-xs font-bold tracking-tight">Reunitool</span>
               </div>
-              <span className="w-2 h-2 rounded-full bg-emerald-500" title="Connected"></span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" title="Connecté"></span>
             </div>
 
             {/* Popup Dynamic Content */}
@@ -213,10 +213,10 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span>Google Meet detected</span>
+                      <span>Google Meet détecté</span>
                     </div>
                     <h3 className="text-sm font-semibold text-neutral-900 dark:text-white leading-snug">
-                      Weekly Product Meeting
+                      Point de coordination ministériel
                     </h3>
                     <p className="text-[11px] text-neutral-400">
                       https://meet.google.com/abc-defg-hij
@@ -225,7 +225,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
 
                   <div className="p-3 bg-neutral-50 dark:bg-neutral-800/50 rounded-lg text-[11px] text-neutral-500 space-y-1">
                     <p className="font-medium text-neutral-700 dark:text-neutral-300">
-                      Audio capture ready
+                      Capture audio prête
                     </p>
                     <p>Enregistrement direct au format Opus via tabCapture.</p>
                   </div>
@@ -236,14 +236,14 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                       className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
                     >
                       <Radio className="w-3.5 h-3.5 animate-pulse" />
-                      <span>Start recording</span>
+                      <span>Lancer l'enregistrement</span>
                     </button>
 
                     <button
                       onClick={() => alert('Ouvre l\'application web Reunitool')}
                       className="w-full py-2 text-center text-[11px] text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
                     >
-                      Open Reunitool →
+                      Ouvrir Reunitool →
                     </button>
                   </div>
                 </div>
@@ -254,7 +254,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                 <div className="space-y-6 text-center animate-in fade-in duration-150">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 text-xs font-semibold">
                     <span className="w-2 h-2 rounded-full bg-red-600 animate-ping"></span>
-                    <span>Recording</span>
+                    <span>Enregistrement en cours</span>
                   </div>
 
                   <div className="space-y-1">
@@ -262,7 +262,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                       00:32:18
                     </div>
                     <p className="text-xs font-medium text-neutral-500">
-                      Google Meet · Weekly Product Meeting
+                      Google Meet · Point de coordination ministériel
                     </p>
                   </div>
 
@@ -282,7 +282,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                     className="w-full py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
                   >
                     <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>Stop recording</span>
+                    <span>Arrêter l'enregistrement</span>
                   </button>
                 </div>
               )}
@@ -294,7 +294,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
 
                   <div className="space-y-2">
                     <h4 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                      Uploading meeting...
+                      Téléversement de la séance...
                     </h4>
                     <p className="font-mono text-2xl font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
                       {simProgress}%
@@ -309,7 +309,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                   </div>
 
                   <p className="text-[11px] text-neutral-400">
-                    You can close this tab after upload completes.
+                    Vous pouvez fermer cet onglet une fois le transfert terminé.
                   </p>
                 </div>
               )}
@@ -323,7 +323,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
 
                   <div className="space-y-1">
                     <h4 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                      Meeting sent to Reunitool
+                      Séance transmise à REUNItool
                     </h4>
                     <p className="text-xs text-neutral-400">
                       n8n a pris en charge la transcription et la synthèse.
@@ -335,7 +335,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
                       onClick={() => alert('Redirection vers la réunion')}
                       className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs shadow-xs"
                     >
-                      Open meeting
+                      Consulter la séance
                     </button>
                     <button
                       onClick={resetSim}

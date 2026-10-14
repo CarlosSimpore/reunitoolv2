@@ -167,7 +167,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   );
 
   const audioFile = meetingFiles.find(f => f.type_fichier === 'audio_source' || f.type_fichier === 'audio' || f.mime_type?.startsWith('audio/'));
-  const audioSrc = meeting.recording_url || (audioFile ? `/api/meetings/${meeting.id}/files/${audioFile.id}` : null);
+  const audioSrc = meeting.recording_url || (audioFile ? `/api/meetings/${meeting.id}/files/${audioFile.id}/download` : null);
 
   const currentTemplate = availableTemplates.find(t => t.id === selectedTemplateId) || (meeting.template?.id ? availableTemplates.find(t => t.id === meeting.template?.id) : null);
   const assignedTemplateName = currentTemplate

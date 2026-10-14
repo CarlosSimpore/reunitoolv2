@@ -102,17 +102,30 @@ export function validateProductionConfig(config: ServerConfig, env: NodeJS.Proce
   if (!config.n8nCallbackSecret) {
     errors.push('N8N_CALLBACK_SECRET is missing (inbound callback authentication is required in production)');
   }
-  if (!config.publicAppUrl && !env.PUBLIC_APP_URL) {
+  const appUrl = config.publicAppUrl || env.PUBLIC_APP_URL;
+  if (!appUrl) {
     errors.push('PUBLIC_APP_URL is missing (public application URL is required in production)');
+  } else if (!appUrl.startsWith('https://')) {
+    errors.push('PUBLIC_APP_URL must use https:// in production (http:// is prohibited)');
   }
   if (config.storageDriver === 'local') {
     errors.push('STORAGE_DRIVER=local is not permitted in production. Must configure STORAGE_DRIVER=s3 with valid S3/MinIO bucket');
-  } else if (config.storageDriver === 's3' && (!config.storageBucket || !config.storageAccessKey || !config.storageSecretKey)) {
-    errors.push('STORAGE_BUCKET, STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are required when STORAGE_DRIVER=s3');
+  } else if (config.storageDriver === 's3') {
+    if (!config.storageBucket) {
+      errors.push('STORAGE_BUCKET is required when STORAGE_DRIVER=s3');
+    }
+    if (!config.storageAccessKey) {
+      errors.push('STORAGE_ACCESS_KEY is required when STORAGE_DRIVER=s3');
+    }
+    if (!config.storageSecretKey) {
+      errors.push('STORAGE_SECRET_KEY is required when STORAGE_DRIVER=s3');
+    }
   }
 
-  // If chrome extension origins are present, verify no wildcard
-  if (config.allowedExtensionOrigins.some(origin => origin.includes('*') || origin === 'chrome-extension://')) {
+  // In production, EXTENSION_ORIGINS must be non-empty and have no wildcards
+  if (!config.allowedExtensionOrigins || config.allowedExtensionOrigins.length === 0) {
+    errors.push('EXTENSION_ORIGINS must be configured with at least one extension origin in production');
+  } else if (config.allowedExtensionOrigins.some(origin => origin.includes('*') || origin === 'chrome-extension://')) {
     errors.push('EXTENSION_ORIGINS must not contain wildcards in production (must be exact chrome-extension://<id>)');
   }
 

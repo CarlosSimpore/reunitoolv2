@@ -115,7 +115,7 @@ test('Storage Provider Abstraction - LocalStorageProvider saves and retrieves fi
     mimeType: 'text/plain'
   });
 
-  assert.ok(result.storageUrl.startsWith('/uploads/'));
+  assert.ok(result.storageUrl && result.key);
   assert.equal(result.size, content.length);
   assert.equal(result.mimeType, 'text/plain');
 
@@ -167,22 +167,22 @@ test('Session and Extension Token Revocation - disabling user immediately revoke
   const user = await repo.findUserByEmail('dircab@sante.gouv.fr');
   assert.ok(user);
 
-  const pairing = tokenStore.createPairingCode({
+  const pairing = await tokenStore.createPairingCode({
     orgId: user.organisation_id,
     userId: user.id,
     role: user.role
   });
-  const paired = tokenStore.redeemPairingCode(pairing.code, 'Test Extension');
+  const paired = await tokenStore.redeemPairingCode(pairing.code, 'Test Extension');
   assert.ok(paired);
 
   // Validate token works initially
-  const validBefore = tokenStore.validate(paired.token);
+  const validBefore = await tokenStore.validate(paired.token);
   assert.ok(validBefore);
   assert.equal(validBefore.userId, user.id);
 
   // Revoke for user
-  tokenStore.revokeTokensForUser(user.id);
-  const validAfter = tokenStore.validate(paired.token);
+  await tokenStore.revokeTokensForUser(user.id);
+  const validAfter = await tokenStore.validate(paired.token);
   assert.equal(validAfter, null);
 });
 

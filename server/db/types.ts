@@ -135,6 +135,7 @@ export interface DbDocumentTemplate {
   description?: string;
   document_type: string;
   storage_url: string;
+  storage_key?: string;
   mime_type: string;
   active: boolean;
   version: number;
@@ -185,11 +186,19 @@ export interface DbFichierSession {
   type_fichier: 'audio_source' | 'audio' | 'photo_note' | 'document_reference' | 'agenda' | 'presentation' | 'template_source';
   nom_fichier: string;
   storage_url: string;
+  storage_key?: string;
   taille_octets?: number;
   mime_type?: string;
   inclure_ia?: boolean;
   created_by?: string;
   created_at: string;
+}
+
+export interface DashboardMetrics {
+  meetings_this_month: number;
+  to_review: number;
+  overdue_actions: number;
+  validated_reports: number;
 }
 
 export type AuditEventType =
@@ -213,7 +222,8 @@ export type AuditEventType =
   | 'user_created'
   | 'user_disabled'
   | 'role_changed'
-  | 'retention_changed';
+  | 'retention_changed'
+  | 'retention_purge';
 
 export interface DbAuditEvent {
   id: string;

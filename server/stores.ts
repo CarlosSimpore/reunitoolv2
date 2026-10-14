@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { CaptureMode, MeetingPlatform, MeetingSource } from '../src/types/meeting';
 import { JsonFile } from './json-file';
 
-/** A meeting forwarded to n8n for which NocoDB may not have a record yet. */
+/** A meeting forwarded to n8n for which the database may not have completed processing yet. */
 export interface PendingJob {
   meeting_id: string;
   upload_id?: string;
