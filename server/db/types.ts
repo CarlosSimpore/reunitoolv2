@@ -21,6 +21,7 @@ export type Capability =
   | 'template.manage'
   | 'template.assign'
   | 'user.manage'
+  | 'extension.manage'
   | 'audit.read'
   | 'kanban.update';
 
@@ -71,6 +72,7 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'template.read',
     'template.manage',
     'template.assign',
+    'extension.manage',
     'audit.read',
     'kanban.update'
   ],
@@ -86,6 +88,7 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'template.manage',
     'template.assign',
     'user.manage',
+    'extension.manage',
     'audit.read',
     'kanban.update'
   ]
@@ -223,7 +226,11 @@ export type AuditEventType =
   | 'user_disabled'
   | 'role_changed'
   | 'retention_changed'
-  | 'retention_purge';
+  | 'retention_purge'
+  | 'extension_pairing_created'
+  | 'extension_paired'
+  | 'extension_token_revoked'
+  | 'extension_pairing_failed';
 
 export interface DbAuditEvent {
   id: string;

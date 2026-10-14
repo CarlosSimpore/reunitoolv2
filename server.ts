@@ -76,6 +76,27 @@ function resetLoginRateLimit(ip: string, email: string) {
   loginAttempts.delete(key);
 }
 
+// In-memory rate limiting for extension pairing redemption (10 attempts / 15 minutes per IP)
+const pairingAttempts = new Map<string, LoginAttempt>();
+
+function checkPairingRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const record = pairingAttempts.get(ip);
+  if (!record || now > record.resetAt) {
+    pairingAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return true;
+  }
+  if (record.count >= 10) {
+    return false;
+  }
+  record.count += 1;
+  return true;
+}
+
+function resetPairingRateLimit(ip: string) {
+  pairingAttempts.delete(ip);
+}
+
 // Security headers middleware
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -166,10 +187,21 @@ async function authenticate(req: express.Request, res: express.Response, next: e
     if (!user || user.actif !== true) {
       return res.status(401).json({ error: 'Compte désactivé ou utilisateur introuvable' });
     }
+    // Strict tenant consistency: token org must match user org
+    if (valid.orgId && valid.orgId !== user.organisation_id) {
+      await repo.addAuditEvent({ orgId: user.organisation_id, userId: user.id, role: user.role }, {
+        reunion_id: null,
+        type_action: 'extension_pairing_failed',
+        description: 'Échec d\'authentification extension : incohérence de rattachement organisationnel',
+        details: { token_org: valid.orgId, user_org: user.organisation_id }
+      }).catch(() => {});
+      return res.status(401).json({ error: 'Incohérence de rattachement organisationnel' });
+    }
+
     req.user = user;
     req.tenantContext = {
-      orgId: user.organisation_id || valid.orgId,
-      userId: user.id || valid.userId,
+      orgId: user.organisation_id,
+      userId: user.id,
       role: user.role
     };
     return next();
@@ -923,7 +955,7 @@ app.get('/api/meetings/:id/files/:fileId/download', authenticate, requireCap('me
 });
 
 // Alias for general file download
-app.get('/api/files/:fileId/download', authenticate, async (req, res) => {
+app.get('/api/files/:fileId/download', authenticate, requireCap('meeting.read'), async (req, res) => {
   try {
     const repo = getMeetingRepository();
     const file = await repo.getFichierSession(req.tenantContext, req.params.fileId);
@@ -1585,7 +1617,7 @@ app.get('/api/meetings/:id/audit', authenticate, requireCap('meeting.read'), asy
   }
 });
 
-app.get('/api/audit', authenticate, requireCap('meeting.read'), async (req, res) => {
+app.get('/api/audit', authenticate, requireCap('audit.read'), async (req, res) => {
   try {
     const repo = getMeetingRepository();
     const limit = parseInt(req.query.limit as string, 10) || 50;
@@ -1625,29 +1657,102 @@ app.patch('/api/kanban/:taskId', authenticate, requireCap('kanban.update'), asyn
 /* ========================================================================== */
 
 app.post('/api/extension/pairing-code', authenticate, async (req, res) => {
-  const result = await tokenStore.createPairingCode({
-    orgId: req.tenantContext.orgId,
-    userId: req.tenantContext.userId,
-    role: req.tenantContext.role
-  });
-  return res.json(result);
+  try {
+    const result = await tokenStore.createPairingCode({
+      orgId: req.tenantContext.orgId,
+      userId: req.tenantContext.userId
+    });
+    const repo = getMeetingRepository();
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: null,
+      type_action: 'extension_pairing_created',
+      description: 'Code de jumelage extension généré',
+      details: { expires_at: result.expiresAt }
+    }).catch(() => {});
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Erreur lors de la génération du code de jumelage' });
+  }
 });
 
 app.post('/api/extension/pair', async (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkPairingRateLimit(clientIp)) {
+    return res.status(429).json({ error: 'Trop de tentatives de jumelage. Veuillez réessayer dans 15 minutes.' });
+  }
+
   const { code, label } = req.body;
   if (!code) return res.status(400).json({ error: 'Code de jumelage requis' });
-  const result = await tokenStore.redeemPairingCode(code, label || 'Chrome Extension');
-  if (!result) return res.status(401).json({ error: 'Code de jumelage invalide ou expiré' });
-  return res.json({ success: true, token: result.token });
+
+  try {
+    const result = await tokenStore.redeemPairingCode(code, label || 'Chrome Extension');
+    if (!result) {
+      const repo = getMeetingRepository();
+      await repo.addAuditEvent({ orgId: '', userId: '', role: 'super_admin' }, {
+        reunion_id: null,
+        type_action: 'extension_pairing_failed',
+        description: 'Tentative de jumelage extension échouée (code invalide ou expiré)',
+        details: { ip: clientIp }
+      }).catch(() => {});
+      return res.status(401).json({ error: 'Code de jumelage invalide ou expiré' });
+    }
+
+    resetPairingRateLimit(clientIp);
+
+    const repo = getMeetingRepository();
+    await repo.addAuditEvent({ orgId: result.record.orgId, userId: result.record.userId, role: 'agent' }, {
+      reunion_id: null,
+      type_action: 'extension_paired',
+      description: `Extension jumelée avec succès (${label || 'Chrome Extension'})`,
+      details: { tokenId: result.record.id, label: label || 'Chrome Extension' }
+    }).catch(() => {});
+
+    return res.json({ success: true, token: result.token });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Erreur lors du jumelage' });
+  }
 });
 
-app.get('/api/extension/tokens', authenticate, (_req, res) => {
-  return res.json(tokenStore.list());
+app.get('/api/extension/tokens', authenticate, async (req, res) => {
+  try {
+    const isOrgView = req.query.all === 'true' || req.query.scope === 'org';
+    if (isOrgView && can(req.tenantContext, 'extension.manage')) {
+      const tokens = await tokenStore.listForOrg(req.tenantContext);
+      return res.json(tokens);
+    }
+    const tokens = await tokenStore.listForUser(req.tenantContext);
+    return res.json(tokens);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
 });
 
 app.delete('/api/extension/tokens/:id', authenticate, async (req, res) => {
-  const ok = await tokenStore.revoke(req.params.id);
-  return res.json({ success: ok });
+  try {
+    const tokenId = req.params.id;
+    let ok = false;
+    if (can(req.tenantContext, 'extension.manage')) {
+      ok = await tokenStore.revokeForOrg(req.tenantContext, tokenId);
+    } else {
+      ok = await tokenStore.revokeForUser(req.tenantContext, tokenId);
+    }
+
+    if (!ok) {
+      return res.status(404).json({ error: 'Jeton introuvable ou non autorisé' });
+    }
+
+    const repo = getMeetingRepository();
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: null,
+      type_action: 'extension_token_revoked',
+      description: 'Jeton extension révoqué',
+      details: { tokenId }
+    }).catch(() => {});
+
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
 });
 
 // All file downloads and media streams must pass through authenticated routes (/api/meetings/:id/files/:fileId/download or /api/files/:fileId/download).

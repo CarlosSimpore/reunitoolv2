@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { JsonFile, sha256 } from './json-file';
-import type { UserRole } from './db/types';
+import type { TenantContext } from './db/types';
 import { getDatabasePool } from './db/pool';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -14,7 +14,6 @@ export interface ExtensionToken {
   label: string;
   orgId: string;
   userId: string;
-  role: UserRole;
   createdAt: string;
   expiresAt: string;
   lastUsedAt?: string;
@@ -28,7 +27,6 @@ interface PairingCode {
   expiresAt: number;
   orgId: string;
   userId: string;
-  role: UserRole;
 }
 
 function normalizeCode(code: string): string {
@@ -38,22 +36,32 @@ function normalizeCode(code: string): string {
 /**
  * Extension pairing and token authority:
  *  1. Short-lived one-time pairing code (10 min) bound to caller's org/user.
- *  2. Extension exchanges it for a 30-day token.
- *  3. In-memory / JSON store for development; PostgreSQL extension_tokens & pairing_codes for multi-instance production.
- *  4. Critical rule: token stores orgId/userId for lookup, but role and active status are always derived dynamically from the DB user.
+ *  2. In production: PostgreSQL is the EXCLUSIVE authority. Failure to query PostgreSQL raises an error (fail closed).
+ *  3. In development / test only: local memory / JSON fallback when no PostgreSQL pool is available.
+ *  4. Critical rule: Token role and tenant consistency are derived dynamically on each request from the DB user.
  */
 export class TokenStore {
-  private readonly file: JsonFile<{ tokens: ExtensionToken[] }>;
-  private tokens: ExtensionToken[];
+  private readonly file?: JsonFile<{ tokens: ExtensionToken[] }>;
+  private tokens: ExtensionToken[] = [];
   private codes: PairingCode[] = [];
 
-  constructor(dataDir: string) {
-    this.file = new JsonFile(path.join(dataDir, 'extension-tokens.json'), { tokens: [] });
-    this.tokens = this.file.read().tokens;
+  constructor(dataDir?: string) {
+    // DEV/TEST ONLY local storage fallback
+    if (process.env.NODE_ENV !== 'production' && dataDir) {
+      try {
+        this.file = new JsonFile(path.join(dataDir, 'extension-tokens.json'), { tokens: [] });
+        this.tokens = this.file.read().tokens;
+      } catch {
+        this.tokens = [];
+      }
+    }
   }
 
   private persist() {
-    this.file.write({ tokens: this.tokens });
+    // DEV/TEST ONLY
+    if (this.file) {
+      this.file.write({ tokens: this.tokens });
+    }
   }
 
   private toPublic(record: ExtensionToken): PublicExtensionToken {
@@ -62,41 +70,44 @@ export class TokenStore {
   }
 
   async createPairingCode(
-    tenant?: { orgId: string; userId: string; role: UserRole },
+    tenant: { orgId: string; userId: string; role?: string },
     now = Date.now()
   ): Promise<{ code: string; expiresAt: string }> {
-    this.codes = this.codes.filter(c => c.expiresAt > now);
+    const isProd = process.env.NODE_ENV === 'production';
+    const pool = getDatabasePool();
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for pairing codes');
+    }
+
     let raw = '';
     for (let i = 0; i < 8; i++) raw += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
     const expiresAt = now + CODE_TTL_MS;
-    const orgId = tenant?.orgId || '11111111-1111-1111-1111-111111111111';
-    const userId = tenant?.userId || '22222222-2222-2222-2222-222222222222';
-    const role = tenant?.role || 'directeur_cabinet';
-
+    const expiresAtDate = new Date(expiresAt).toISOString();
     const codeHash = sha256(raw);
-    this.codes.push({
-      codeHash,
-      expiresAt,
-      orgId,
-      userId,
-      role
-    });
 
-    const pool = getDatabasePool();
     if (pool) {
-      try {
-        await pool.query(
-          `INSERT INTO pairing_codes (code_hash, user_id, organisation_id, expires_at)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (code_hash) DO NOTHING;`,
-          [codeHash, userId, orgId, new Date(expiresAt).toISOString()]
-        );
-      } catch (err) {
-        console.warn('[TokenStore] Postgres pairing_code insert notice:', err);
-      }
+      // Clean up expired pairing codes opportunistically
+      await pool.query(`DELETE FROM pairing_codes WHERE expires_at <= NOW();`).catch(() => {});
+
+      await pool.query(
+        `INSERT INTO pairing_codes (code_hash, user_id, organisation_id, expires_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (code_hash) DO NOTHING;`,
+        [codeHash, tenant.userId, tenant.orgId, expiresAtDate]
+      );
+    } else {
+      // DEV/TEST ONLY: in-memory store
+      this.codes = this.codes.filter(c => c.expiresAt > now);
+      this.codes.push({
+        codeHash,
+        expiresAt,
+        orgId: tenant.orgId,
+        userId: tenant.userId
+      });
     }
 
-    return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt: new Date(expiresAt).toISOString() };
+    return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt: expiresAtDate };
   }
 
   async redeemPairingCode(
@@ -104,36 +115,44 @@ export class TokenStore {
     label: string,
     now = Date.now()
   ): Promise<{ token: string; record: PublicExtensionToken } | null> {
-    const hash = sha256(normalizeCode(code));
-    let pairing = this.codes.find(c => c.codeHash === hash && c.expiresAt > now);
-
+    const isProd = process.env.NODE_ENV === 'production';
     const pool = getDatabasePool();
-    if (!pairing && pool) {
-      try {
-        const res = await pool.query(
-          `SELECT code_hash, user_id, organisation_id, expires_at
-           FROM pairing_codes
-           WHERE code_hash = $1 AND expires_at > NOW();`,
-          [hash]
-        );
-        if (res.rows.length > 0) {
-          const row = res.rows[0];
-          pairing = {
-            codeHash: row.code_hash,
-            expiresAt: new Date(row.expires_at).getTime(),
-            orgId: row.organisation_id,
-            userId: row.user_id,
-            role: 'agent'
-          };
-          await pool.query(`DELETE FROM pairing_codes WHERE code_hash = $1;`, [hash]);
-        }
-      } catch (err) {
-        console.warn('[TokenStore] Postgres pairing_code lookup notice:', err);
-      }
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for pairing redemption');
     }
 
-    if (!pairing) return null;
-    this.codes = this.codes.filter(c => c.codeHash !== hash); // one-time use
+    const hash = sha256(normalizeCode(code));
+    let orgId: string | null = null;
+    let userId: string | null = null;
+
+    if (pool) {
+      // Atomic one-time redemption: DELETE matching active code and RETURN identity
+      const deleteRes = await pool.query(
+        `DELETE FROM pairing_codes
+         WHERE code_hash = $1
+           AND expires_at > NOW()
+         RETURNING user_id, organisation_id;`,
+        [hash]
+      );
+
+      if (deleteRes.rowCount === 0 || !deleteRes.rows[0]) {
+        return null;
+      }
+
+      userId = deleteRes.rows[0].user_id;
+      orgId = deleteRes.rows[0].organisation_id;
+    } else {
+      // DEV/TEST ONLY: in-memory atomic retrieval & removal
+      const idx = this.codes.findIndex(c => c.codeHash === hash && c.expiresAt > now);
+      if (idx === -1) return null;
+      const pairing = this.codes[idx];
+      this.codes.splice(idx, 1);
+      userId = pairing.userId;
+      orgId = pairing.orgId;
+    }
+
+    if (!userId || !orgId) return null;
 
     const token = `rtx_${crypto.randomBytes(32).toString('base64url')}`;
     const tokenHash = sha256(token);
@@ -144,28 +163,23 @@ export class TokenStore {
     const record: ExtensionToken = {
       id,
       tokenHash,
-      label: label.slice(0, 80) || 'Chrome extension',
-      orgId: pairing.orgId,
-      userId: pairing.userId,
-      role: pairing.role,
+      label: label.slice(0, 80) || 'Chrome Extension',
+      orgId,
+      userId,
       createdAt: createdAtStr,
       expiresAt: expiresAtStr
     };
 
-    this.tokens.push(record);
-    this.persist();
-
     if (pool) {
-      try {
-        await pool.query(
-          `INSERT INTO extension_tokens (id, user_id, organisation_id, token_hash, label, expires_at, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (token_hash) DO NOTHING;`,
-          [id, pairing.userId, pairing.orgId, tokenHash, record.label, expiresAtStr, createdAtStr]
-        );
-      } catch (err) {
-        console.warn('[TokenStore] Postgres extension_tokens insert notice:', err);
-      }
+      await pool.query(
+        `INSERT INTO extension_tokens (id, user_id, organisation_id, token_hash, label, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+        [id, userId, orgId, tokenHash, record.label, expiresAtStr, createdAtStr]
+      );
+    } else {
+      // DEV/TEST ONLY: in-memory array & JSON persist
+      this.tokens.push(record);
+      this.persist();
     }
 
     return { token, record: this.toPublic(record) };
@@ -173,47 +187,51 @@ export class TokenStore {
 
   async validate(token: string | undefined, now = Date.now()): Promise<ExtensionToken | null> {
     if (!token || !token.startsWith('rtx_')) return null;
-    const hash = sha256(token);
-
+    const isProd = process.env.NODE_ENV === 'production';
     const pool = getDatabasePool();
-    if (pool) {
-      try {
-        const res = await pool.query(
-          `SELECT id, user_id, organisation_id, token_hash, label, expires_at, revoked_at, last_used_at, created_at
-           FROM extension_tokens
-           WHERE token_hash = $1;`,
-          [hash]
-        );
-        if (res.rows.length > 0) {
-          const row = res.rows[0];
-          if (row.revoked_at || new Date(row.expires_at).getTime() <= now) {
-            return null;
-          }
-          const lastUsedTime = row.last_used_at ? new Date(row.last_used_at).getTime() : 0;
-          if (now - lastUsedTime > 60_000) {
-            await pool.query(
-              `UPDATE extension_tokens SET last_used_at = NOW() WHERE id = $1;`,
-              [row.id]
-            ).catch(() => {});
-          }
-          return {
-            id: row.id,
-            tokenHash: row.token_hash,
-            label: row.label,
-            orgId: row.organisation_id,
-            userId: row.user_id,
-            role: 'agent', // Role must be derived from DB user on each call!
-            createdAt: row.created_at,
-            expiresAt: row.expires_at,
-            lastUsedAt: row.last_used_at,
-            revokedAt: row.revoked_at
-          };
-        }
-      } catch (err) {
-        console.warn('[TokenStore] Postgres validate notice:', err);
-      }
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for token validation');
     }
 
+    const hash = sha256(token);
+
+    if (pool) {
+      const res = await pool.query(
+        `SELECT id, user_id, organisation_id, token_hash, label, expires_at, revoked_at, last_used_at, created_at
+         FROM extension_tokens
+         WHERE token_hash = $1;`,
+        [hash]
+      );
+      if (res.rows.length === 0) return null;
+      const row = res.rows[0];
+
+      if (row.revoked_at || new Date(row.expires_at).getTime() <= now) {
+        return null;
+      }
+
+      const lastUsedTime = row.last_used_at ? new Date(row.last_used_at).getTime() : 0;
+      if (now - lastUsedTime > 60_000) {
+        await pool.query(
+          `UPDATE extension_tokens SET last_used_at = NOW() WHERE id = $1;`,
+          [row.id]
+        ).catch(() => {});
+      }
+
+      return {
+        id: row.id,
+        tokenHash: row.token_hash,
+        label: row.label,
+        orgId: row.organisation_id,
+        userId: row.user_id,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        lastUsedAt: row.last_used_at,
+        revokedAt: row.revoked_at
+      };
+    }
+
+    // DEV/TEST ONLY: in-memory lookup
     const record = this.tokens.find(t => t.tokenHash === hash);
     if (!record || record.revokedAt || Date.parse(record.expiresAt) <= now) return null;
     const last = record.lastUsedAt ? Date.parse(record.lastUsedAt) : 0;
@@ -224,56 +242,157 @@ export class TokenStore {
     return record;
   }
 
-  list(): PublicExtensionToken[] {
-    return this.tokens.map(t => this.toPublic(t));
+  async listForUser(context: TenantContext): Promise<PublicExtensionToken[]> {
+    const isProd = process.env.NODE_ENV === 'production';
+    const pool = getDatabasePool();
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for listForUser');
+    }
+
+    if (pool) {
+      const res = await pool.query(
+        `SELECT id, user_id, organisation_id, label, expires_at, revoked_at, last_used_at, created_at
+         FROM extension_tokens
+         WHERE user_id = $1 AND organisation_id = $2
+         ORDER BY created_at DESC;`,
+        [context.userId, context.orgId]
+      );
+      return res.rows.map(row => ({
+        id: row.id,
+        label: row.label,
+        orgId: row.organisation_id,
+        userId: row.user_id,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        lastUsedAt: row.last_used_at,
+        revokedAt: row.revoked_at
+      }));
+    }
+
+    // DEV/TEST ONLY: in-memory filter
+    return this.tokens
+      .filter(t => t.userId === context.userId && t.orgId === context.orgId)
+      .map(t => this.toPublic(t));
   }
 
-  async revoke(id: string): Promise<boolean> {
-    const record = this.tokens.find(t => t.id === id && !t.revokedAt);
+  async listForOrg(context: TenantContext): Promise<PublicExtensionToken[]> {
+    const isProd = process.env.NODE_ENV === 'production';
+    const pool = getDatabasePool();
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for listForOrg');
+    }
+
+    if (pool) {
+      const res = await pool.query(
+        `SELECT id, user_id, organisation_id, label, expires_at, revoked_at, last_used_at, created_at
+         FROM extension_tokens
+         WHERE organisation_id = $1
+         ORDER BY created_at DESC;`,
+        [context.orgId]
+      );
+      return res.rows.map(row => ({
+        id: row.id,
+        label: row.label,
+        orgId: row.organisation_id,
+        userId: row.user_id,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        lastUsedAt: row.last_used_at,
+        revokedAt: row.revoked_at
+      }));
+    }
+
+    // DEV/TEST ONLY: in-memory filter
+    return this.tokens
+      .filter(t => t.orgId === context.orgId)
+      .map(t => this.toPublic(t));
+  }
+
+  async revokeForUser(context: TenantContext, id: string): Promise<boolean> {
+    const isProd = process.env.NODE_ENV === 'production';
+    const pool = getDatabasePool();
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for revokeForUser');
+    }
+
+    if (pool) {
+      const res = await pool.query(
+        `UPDATE extension_tokens
+         SET revoked_at = NOW()
+         WHERE id = $1 AND user_id = $2 AND organisation_id = $3 AND revoked_at IS NULL;`,
+        [id, context.userId, context.orgId]
+      );
+      return Boolean(res.rowCount && res.rowCount > 0);
+    }
+
+    // DEV/TEST ONLY
+    const record = this.tokens.find(t => t.id === id && t.userId === context.userId && t.orgId === context.orgId && !t.revokedAt);
     if (record) {
       record.revokedAt = new Date().toISOString();
       this.persist();
+      return true;
     }
+    return false;
+  }
 
+  async revokeForOrg(context: TenantContext, id: string): Promise<boolean> {
+    const isProd = process.env.NODE_ENV === 'production';
     const pool = getDatabasePool();
-    if (pool) {
-      try {
-        const res = await pool.query(
-          `UPDATE extension_tokens SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL;`,
-          [id]
-        );
-        if (res.rowCount && res.rowCount > 0) return true;
-      } catch (err) {
-        console.warn('[TokenStore] Postgres revoke notice:', err);
-      }
+
+    if (isProd && !pool) {
+      throw new Error('[TokenStore] PostgreSQL pool required in production for revokeForOrg');
     }
 
-    return Boolean(record);
+    if (pool) {
+      const res = await pool.query(
+        `UPDATE extension_tokens
+         SET revoked_at = NOW()
+         WHERE id = $1 AND organisation_id = $2 AND revoked_at IS NULL;`,
+        [id, context.orgId]
+      );
+      return Boolean(res.rowCount && res.rowCount > 0);
+    }
+
+    // DEV/TEST ONLY
+    const record = this.tokens.find(t => t.id === id && t.orgId === context.orgId && !t.revokedAt);
+    if (record) {
+      record.revokedAt = new Date().toISOString();
+      this.persist();
+      return true;
+    }
+    return false;
   }
 
   async revokeTokensForUser(userId: string): Promise<number> {
     let count = 0;
-    const now = new Date().toISOString();
-    for (const record of this.tokens) {
-      if (record.userId === userId && !record.revokedAt) {
-        record.revokedAt = now;
-        count++;
-      }
-    }
-    if (count > 0) {
-      this.persist();
-    }
-
+    const isProd = process.env.NODE_ENV === 'production';
     const pool = getDatabasePool();
+
     if (pool) {
-      try {
-        const res = await pool.query(
-          `UPDATE extension_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL;`,
-          [userId]
-        );
-        count = Math.max(count, res.rowCount || 0);
-      } catch (err) {
-        console.warn('[TokenStore] Postgres revokeTokensForUser notice:', err);
+      const res = await pool.query(
+        `UPDATE extension_tokens
+         SET revoked_at = NOW()
+         WHERE user_id = $1 AND revoked_at IS NULL;`,
+        [userId]
+      );
+      count = res.rowCount || 0;
+    } else {
+      if (isProd) {
+        throw new Error('[TokenStore] PostgreSQL pool required in production for revokeTokensForUser');
+      }
+      // DEV/TEST ONLY
+      const now = new Date().toISOString();
+      for (const record of this.tokens) {
+        if (record.userId === userId && !record.revokedAt) {
+          record.revokedAt = now;
+          count++;
+        }
+      }
+      if (count > 0) {
+        this.persist();
       }
     }
 

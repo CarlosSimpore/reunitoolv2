@@ -57,3 +57,4 @@ DROP TRIGGER IF EXISTS trg_prevent_audit_delete ON evenements_audit;
 CREATE TRIGGER trg_prevent_audit_delete
   BEFORE DELETE ON evenements_audit
   FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+
