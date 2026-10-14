@@ -40,5 +40,14 @@
       "js": ["content/platform-detector.js"],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://*.gouv.fr/*",
+      "http://localhost:3000/*",
+      "http://localhost:3001/*",
+      "http://127.0.0.1:3000/*",
+      "http://127.0.0.1:3001/*"
+    ]
+  }
 }

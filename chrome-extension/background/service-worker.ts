@@ -226,3 +226,54 @@ async function handleStopRecording() {
     );
   });
 }
+
+// External message listener for Zero-Click web application integration
+chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
+  if (message.type === 'PING') {
+    chrome.storage.sync.get(['reunitool_pairing_token', 'reunitool_api_url']).then(data => {
+      sendResponse({
+        success: true,
+        installed: true,
+        version: chrome.runtime.getManifest().version,
+        paired: Boolean(data.reunitool_pairing_token),
+        apiUrl: data.reunitool_api_url || null
+      });
+    }).catch(err => {
+      sendResponse({ success: false, error: err?.message || String(err) });
+    });
+    return true; // async
+  }
+
+  if (message.type === 'AUTO_PAIR') {
+    const { token, apiUrl } = message;
+    if (!token || typeof token !== 'string') {
+      sendResponse({ success: false, error: 'Token de jumelage manquant ou invalide' });
+      return false;
+    }
+
+    const updates: Record<string, string> = { reunitool_pairing_token: token };
+    if (apiUrl && typeof apiUrl === 'string') {
+      updates.reunitool_api_url = apiUrl;
+    }
+
+    chrome.storage.sync.set(updates).then(() => {
+      sendResponse({ success: true, paired: true });
+    }).catch(err => {
+      sendResponse({ success: false, error: err?.message || String(err) });
+    });
+    return true; // async
+  }
+
+  if (message.type === 'GET_STATUS') {
+    chrome.storage.sync.get(['reunitool_pairing_token', 'reunitool_api_url']).then(data => {
+      sendResponse({
+        success: true,
+        paired: Boolean(data.reunitool_pairing_token),
+        apiUrl: data.reunitool_api_url || null
+      });
+    }).catch(err => {
+      sendResponse({ success: false, error: err?.message || String(err) });
+    });
+    return true;
+  }
+});

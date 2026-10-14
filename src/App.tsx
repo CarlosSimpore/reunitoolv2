@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sidebar, NavigationTab } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
+import { ExtensionNotificationBanner } from './components/layout/ExtensionNotificationBanner';
 import { DashboardView } from './components/views/DashboardView';
 import { MeetingsListView } from './components/views/MeetingsListView';
 import { MeetingDetailView } from './components/views/MeetingDetailView';
@@ -233,6 +234,9 @@ export default function App() {
           onStartRecord={() => setIsRecordOpen(true)}
           onOpenUpload={() => setIsUploadOpen(true)}
         />
+
+        {/* Chrome Extension Auto-Pairing & Install Notification */}
+        <ExtensionNotificationBanner />
 
         {/* Scrollable Viewport */}
         <main className="flex-1 overflow-y-auto">

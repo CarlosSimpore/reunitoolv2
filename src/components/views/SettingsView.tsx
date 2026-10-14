@@ -16,9 +16,16 @@ import {
   FileText,
   Users,
   Plus,
-  Shield
+  Shield,
+  ArrowUpRight
 } from 'lucide-react';
 import { IntegrationHealth, HealthFetchState } from '../../types/integration';
+import {
+  checkExtensionStatus,
+  autoPairExtension,
+  CHROME_WEBSTORE_URL,
+  ExtensionStatus
+} from '../../lib/extension-bridge';
 
 interface SettingsUser {
   id: string;
@@ -262,6 +269,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [prefSavedMessage, setPrefSavedMessage] = useState(false);
 
+  // Chrome Extension state
+  const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
+  const [isAutoSyncing, setIsAutoSyncing] = useState<boolean>(false);
+  const [isManualPairingOpen, setIsManualPairingOpen] = useState<boolean>(false);
+
   // Pairing code state - explicitly on demand only
   const [pairingCode, setPairingCode] = useState<string>('');
   const [codeExpiry, setCodeExpiry] = useState<string>('');
@@ -290,8 +302,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     if (activeSection === 'integrations') {
       fetchHealth();
+      checkExtensionStatus().then(setExtStatus);
     }
   }, [activeSection]);
+
+  const handleAutoSync = async () => {
+    setIsAutoSyncing(true);
+    const res = await autoPairExtension();
+    if (res.success) {
+      const updated = await checkExtensionStatus();
+      setExtStatus(updated);
+    } else {
+      alert(res.error || 'Erreur lors de la synchronisation');
+    }
+    setIsAutoSyncing(false);
+  };
 
   const fetchNewPairingCode = async () => {
     setIsGeneratingCode(true);
@@ -692,77 +717,102 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Extension Pairing Code Card (Generated strictly on demand) */}
+          {/* Extension Chrome & Google Meet Integration Card */}
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-semibold text-neutral-900 dark:text-white">
-                  Génération du code de jumelage Chrome
-                </h3>
-                <p className="text-[11px] text-neutral-400 mt-0.5">
-                  Code à usage unique valable 10 minutes pour associer votre extension Chrome au serveur.
-                </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <Chrome className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-semibold text-neutral-900 dark:text-white">
+                    Extension Chrome REUNItool (Google Meet)
+                  </h3>
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    Capture audio automatique pour vos visioconférences de cabinet et réunions d'équipe.
+                  </p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={fetchNewPairingCode}
-                disabled={isGeneratingCode}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 disabled:opacity-50 transition-colors"
-              >
-                <RefreshCw className={`w-3 h-3 ${isGeneratingCode ? 'animate-spin' : ''}`} />
-                <span>{pairingCode ? 'Régénérer' : 'Générer un code'}</span>
-              </button>
-            </div>
 
-            {generateError && (
-              <p className="text-xs text-rose-600 dark:text-rose-400">
-                {generateError}
-              </p>
-            )}
-
-            {pairingCode ? (
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center gap-2">
-                  <input
-                    readOnly
-                    type="text"
-                    value={pairingCode}
-                    className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/50 font-mono text-neutral-900 dark:text-white font-bold tracking-widest focus:outline-hidden"
-                  />
+              <div className="flex items-center gap-2 shrink-0">
+                {extStatus?.installed && extStatus?.paired ? (
+                  <span className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Jumelée & Opérationnelle</span>
+                  </span>
+                ) : extStatus?.installed ? (
                   <button
                     type="button"
-                    onClick={copyToken}
-                    className="px-3.5 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium flex items-center gap-1.5 shrink-0 transition-colors"
+                    onClick={handleAutoSync}
+                    disabled={isAutoSyncing}
+                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
                   >
-                    {copiedToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedToken ? 'Copié' : 'Copier'}</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isAutoSyncing ? 'animate-spin' : ''}`} />
+                    <span>Synchroniser en 1 clic</span>
                   </button>
-                </div>
-                {codeExpiry && (
-                  <p className="text-[10px] text-neutral-400 font-mono">
-                    Expire à : {new Date(codeExpiry).toLocaleTimeString()}
-                  </p>
+                ) : (
+                  <a
+                    href={CHROME_WEBSTORE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+                  >
+                    <span>Installer l'extension Chrome</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
                 )}
               </div>
-            ) : (
-              <p className="text-xs text-neutral-500 italic">
-                Aucun code actif. Cliquez sur "Générer un code" lorsque vous souhaitez associer un nouveau navigateur.
-              </p>
-            )}
-          </div>
+            </div>
 
-          {/* Guide d'installation de l'Extension Chrome */}
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-3">
-            <h3 className="text-xs font-semibold text-neutral-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-              <Chrome className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Installation de l'Extension Chrome Manifest V3
-            </h3>
-            <ol className="list-decimal list-inside space-y-2 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
-              <li>Ouvrez Google Chrome et accédez à <code className="font-mono text-[11px] bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-neutral-800 dark:text-neutral-200">chrome://extensions/</code></li>
-              <li>Activez le bouton <strong>Mode développeur</strong> en haut à droite.</li>
-              <li>Cliquez sur <strong>Charger l'extension non empaquetée</strong> et sélectionnez le dossier <code className="font-mono text-[11px] bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-neutral-800 dark:text-neutral-200">chrome-extension</code> du projet.</li>
-              <li>Cliquez sur l'icône REUNItool dans Chrome, saisissez le code généré ci-dessus et validez l'association.</li>
-            </ol>
+            {/* Optional manual pairing toggle for air-gapped / recovery mode */}
+            <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800/80">
+              <button
+                type="button"
+                onClick={() => setIsManualPairingOpen(!isManualPairingOpen)}
+                className="text-[11px] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 flex items-center gap-1 cursor-pointer"
+              >
+                <span>{isManualPairingOpen ? '▼' : '▶'} Options d'appairage manuel de secours</span>
+              </button>
+
+              {isManualPairingOpen && (
+                <div className="mt-3 p-3.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700/60 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-neutral-600 dark:text-neutral-300">
+                      Code temporaire (10 minutes) en cas d'utilisation hors-ligne ou sur poste restreint :
+                    </span>
+                    <button
+                      type="button"
+                      onClick={fetchNewPairingCode}
+                      disabled={isGeneratingCode}
+                      className="px-2.5 py-1 text-xs font-medium bg-neutral-200 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 rounded hover:bg-neutral-300 dark:hover:bg-neutral-600 transition-colors"
+                    >
+                      {pairingCode ? 'Régénérer' : 'Générer un code'}
+                    </button>
+                  </div>
+                  {generateError && (
+                    <p className="text-xs text-rose-600 dark:text-rose-400">{generateError}</p>
+                  )}
+                  {pairingCode && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        readOnly
+                        type="text"
+                        value={pairingCode}
+                        className="w-full h-8 px-2 text-xs rounded border border-neutral-200 dark:border-neutral-700 font-mono font-bold tracking-widest bg-white dark:bg-neutral-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={copyToken}
+                        className="px-2.5 h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs rounded flex items-center gap-1 transition-colors"
+                      >
+                        {copiedToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedToken ? 'Copié' : 'Copier'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Reset Demo Data Card - STRICTLY visible only in demo mode */}
