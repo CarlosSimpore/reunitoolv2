@@ -22,7 +22,7 @@ import {
 import { IntegrationHealth, HealthFetchState } from '../../types/integration';
 import {
   checkExtensionStatus,
-  autoPairExtension,
+  connectExtensionWithOneClick,
   CHROME_WEBSTORE_URL,
   ExtensionStatus
 } from '../../lib/extension-bridge';
@@ -306,14 +306,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   }, [activeSection]);
 
-  const handleAutoSync = async () => {
+  const handleConnectExtension = async () => {
     setIsAutoSyncing(true);
-    const res = await autoPairExtension();
+    const res = await connectExtensionWithOneClick();
     if (res.success) {
       const updated = await checkExtensionStatus();
       setExtStatus(updated);
     } else {
-      alert(res.error || 'Erreur lors de la synchronisation');
+      alert(res.error || 'Erreur lors de la connexion de l’extension');
     }
     setIsAutoSyncing(false);
   };
@@ -510,7 +510,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
                   />
                   <span className="text-neutral-700 dark:text-neutral-300">
-                    Mode Audio seul par défaut (recommandé pour réduire l'empreinte réseau)
+                    Capture audio souveraine (Opus 64 kbps optimisé pour Whisper)
                   </span>
                 </label>
               </div>
@@ -611,7 +611,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Serveur proxy Express, validation binaire des flux audio/vidéo et gestion des sessions.
+                  Serveur proxy Express, validation binaire des flux audio et gestion des sessions.
                 </p>
               </div>
 
@@ -669,7 +669,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Webhook intake de transmission des fichiers audio/vidéo vers Whisper et le modèle de synthèse.
+                  Webhook intake de transmission des fichiers audio vers Whisper et le modèle de synthèse.
                 </p>
                 {healthState.status === 'success' && !healthState.data.callback_secret_configured && (
                   <div className="flex items-center gap-1.5 text-[10px] text-amber-600 dark:text-amber-400">
@@ -717,7 +717,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Extension Chrome & Google Meet Integration Card */}
+          {/* Extension Chrome & Visioconférences Integration Card */}
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -726,10 +726,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-xs font-semibold text-neutral-900 dark:text-white">
-                    Extension Chrome REUNItool (Google Meet)
+                    Extension REUNItool pour visioconférences
                   </h3>
                   <p className="text-[11px] text-neutral-400 mt-0.5">
-                    Capture audio automatique pour vos visioconférences de cabinet et réunions d'équipe.
+                    Google Meet · Zoom · Microsoft Teams
                   </p>
                 </div>
               </div>
@@ -738,28 +738,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {extStatus?.installed && extStatus?.paired ? (
                   <span className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5" />
-                    <span>Jumelée & Opérationnelle</span>
+                    <span>Extension connectée</span>
                   </span>
                 ) : extStatus?.installed ? (
                   <button
                     type="button"
-                    onClick={handleAutoSync}
+                    onClick={handleConnectExtension}
                     disabled={isAutoSyncing}
-                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isAutoSyncing ? 'animate-spin' : ''}`} />
-                    <span>Synchroniser en 1 clic</span>
+                    <span>{isAutoSyncing ? 'Connexion de l’extension…' : 'Connecter l’extension'}</span>
                   </button>
-                ) : (
+                ) : CHROME_WEBSTORE_URL ? (
                   <a
                     href={CHROME_WEBSTORE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
                   >
-                    <span>Installer l'extension Chrome</span>
+                    <span>Installer l’extension</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />
                   </a>
+                ) : (
+                  <span className="text-[11px] text-neutral-400 italic">
+                    Web Store URL non configurée
+                  </span>
                 )}
               </div>
             </div>
@@ -771,7 +775,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => setIsManualPairingOpen(!isManualPairingOpen)}
                 className="text-[11px] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 flex items-center gap-1 cursor-pointer"
               >
-                <span>{isManualPairingOpen ? '▼' : '▶'} Options d'appairage manuel de secours</span>
+                <span>{isManualPairingOpen ? '▼' : '▶'} Options de jumelage manuel</span>
               </button>
 
               {isManualPairingOpen && (

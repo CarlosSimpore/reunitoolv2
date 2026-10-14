@@ -1,4 +1,46 @@
 (() => {
+  // chrome-extension/security.ts
+  var TRUSTED_ORIGINS = [
+    "https://reunitool.example.gov.bf",
+    "http://localhost:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3001"
+  ];
+  var DEFAULT_TRUSTED_API_URL = "http://localhost:3001";
+  function isAuthorizedSender(senderUrl) {
+    if (!senderUrl || typeof senderUrl !== "string") {
+      return false;
+    }
+    try {
+      const origin = new URL(senderUrl).origin;
+      return TRUSTED_ORIGINS.includes(origin);
+    } catch {
+      return false;
+    }
+  }
+  function isTrustedApiUrl(url) {
+    if (!url || typeof url !== "string") {
+      return false;
+    }
+    try {
+      const origin = new URL(url).origin;
+      return TRUSTED_ORIGINS.includes(origin);
+    } catch {
+      return false;
+    }
+  }
+  function validatePairingCodeFormat(code) {
+    if (!code || typeof code !== "string") {
+      return null;
+    }
+    const trimmed = code.trim();
+    if (trimmed.length < 4 || trimmed.length > 20) {
+      return null;
+    }
+    return trimmed;
+  }
+
   // chrome-extension/background/service-worker.ts
   var recordingTabId = null;
   var currentMeetingSessionId = null;
@@ -125,7 +167,7 @@
       activeMetadata = null;
     }
   });
-  async function handleStartRecording(tabId, captureMode, metadata) {
+  async function handleStartRecording(tabId, captureMode = "audio", metadata) {
     await setupOffscreenDocument("offscreen/offscreen.html");
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
     if (!streamId) {
@@ -194,48 +236,122 @@
       );
     });
   }
-  chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
-    if (message.type === "PING") {
-      chrome.storage.sync.get(["reunitool_pairing_token", "reunitool_api_url"]).then((data) => {
-        sendResponse({
-          success: true,
-          installed: true,
-          version: chrome.runtime.getManifest().version,
-          paired: Boolean(data.reunitool_pairing_token),
-          apiUrl: data.reunitool_api_url || null
-        });
-      }).catch((err) => {
-        sendResponse({ success: false, error: err?.message || String(err) });
-      });
-      return true;
+  async function getTrustedApiUrl() {
+    const data = await chrome.storage.sync.get(["reunitool_api_url"]);
+    const stored = data.reunitool_api_url;
+    if (stored && isTrustedApiUrl(stored)) {
+      return stored;
     }
-    if (message.type === "AUTO_PAIR") {
-      const { token, apiUrl } = message;
-      if (!token || typeof token !== "string") {
-        sendResponse({ success: false, error: "Token de jumelage manquant ou invalide" });
+    return DEFAULT_TRUSTED_API_URL;
+  }
+  async function validateTokenWithBackend(token) {
+    if (!token || typeof token !== "string") return false;
+    const apiUrl = await getTrustedApiUrl();
+    try {
+      const res = await fetch(`${apiUrl}/api/auth/me`, {
+        method: "GET",
+        headers: {
+          "X-Reunitool-Token": token
+        }
+      });
+      if (res.ok) {
+        return true;
+      }
+      if (res.status === 401) {
+        await chrome.storage.sync.remove(["reunitool_pairing_token"]);
         return false;
       }
-      const updates = { reunitool_pairing_token: token };
-      if (apiUrl && typeof apiUrl === "string") {
-        updates.reunitool_api_url = apiUrl;
-      }
-      chrome.storage.sync.set(updates).then(() => {
-        sendResponse({ success: true, paired: true });
-      }).catch((err) => {
-        sendResponse({ success: false, error: err?.message || String(err) });
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+    if (!isAuthorizedSender(sender.url)) {
+      sendResponse({
+        success: false,
+        error: "Origine appelante non autoris\xE9e"
       });
+      return false;
+    }
+    if (message.type === "PING") {
+      (async () => {
+        try {
+          const data = await chrome.storage.sync.get(["reunitool_pairing_token"]);
+          let paired = false;
+          const token = data.reunitool_pairing_token;
+          if (token) {
+            paired = await validateTokenWithBackend(token);
+          }
+          sendResponse({
+            success: true,
+            installed: true,
+            version: chrome.runtime.getManifest().version,
+            paired
+          });
+        } catch (err) {
+          sendResponse({ success: false, error: err?.message || String(err) });
+        }
+      })();
+      return true;
+    }
+    if (message.type === "PAIR_WITH_CODE") {
+      const validatedCode = validatePairingCodeFormat(message.code);
+      if (!validatedCode) {
+        sendResponse({ success: false, error: "Code de jumelage manquant ou format invalide" });
+        return false;
+      }
+      (async () => {
+        try {
+          const apiUrl = await getTrustedApiUrl();
+          const res = await fetch(`${apiUrl}/api/extension/pair`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: validatedCode, label: "Chrome Extension" })
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            sendResponse({
+              success: false,
+              error: errData.error || `\xC9chec du jumelage (${res.status})`
+            });
+            return;
+          }
+          const data = await res.json();
+          if (!data.token) {
+            sendResponse({ success: false, error: "Aucun jeton d'extension d\xE9livr\xE9 par le serveur" });
+            return;
+          }
+          await chrome.storage.sync.set({ reunitool_pairing_token: data.token });
+          const isValid = await validateTokenWithBackend(data.token);
+          if (!isValid) {
+            sendResponse({ success: false, error: "Jeton d\xE9livr\xE9 mais rejet\xE9 par le serveur" });
+            return;
+          }
+          sendResponse({ success: true, paired: true });
+        } catch (err) {
+          sendResponse({ success: false, error: err?.message || "Erreur r\xE9seau lors du jumelage" });
+        }
+      })();
       return true;
     }
     if (message.type === "GET_STATUS") {
-      chrome.storage.sync.get(["reunitool_pairing_token", "reunitool_api_url"]).then((data) => {
-        sendResponse({
-          success: true,
-          paired: Boolean(data.reunitool_pairing_token),
-          apiUrl: data.reunitool_api_url || null
-        });
-      }).catch((err) => {
-        sendResponse({ success: false, error: err?.message || String(err) });
-      });
+      (async () => {
+        try {
+          const data = await chrome.storage.sync.get(["reunitool_pairing_token"]);
+          let paired = false;
+          const token = data.reunitool_pairing_token;
+          if (token) {
+            paired = await validateTokenWithBackend(token);
+          }
+          sendResponse({
+            success: true,
+            paired
+          });
+        } catch (err) {
+          sendResponse({ success: false, error: err?.message || String(err) });
+        }
+      })();
       return true;
     }
   });

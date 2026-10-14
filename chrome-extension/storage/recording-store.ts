@@ -19,7 +19,7 @@ export interface StoredChunk {
 
 export interface SessionMeta {
   sessionId: string;
-  captureMode: 'audio' | 'video';
+  captureMode: 'audio';
   mimeType: string;
   startedAt: string;
 }
@@ -95,7 +95,7 @@ export class RecordingStore {
     return res.blob;
   }
 
-  async assembleRecording(sessionId: string, fallbackMime?: string): Promise<{ blob: Blob; mimeType: string; captureMode: 'audio' | 'video' }> {
+  async assembleRecording(sessionId: string, fallbackMime?: string): Promise<{ blob: Blob; mimeType: string; captureMode: 'audio' }> {
     const db = await this.dbPromise;
     const meta = await this.getSessionMeta(sessionId);
 
@@ -110,8 +110,8 @@ export class RecordingStore {
         chunks.sort((a, b) => a.chunkIndex - b.chunkIndex);
         const blobs = chunks.map(c => c.data);
 
-        const captureMode = meta?.captureMode || 'audio';
-        const mimeType = meta?.mimeType || fallbackMime || (captureMode === 'video' ? 'video/webm' : 'audio/webm;codecs=opus');
+        const captureMode: 'audio' = 'audio';
+        const mimeType = meta?.mimeType || fallbackMime || 'audio/webm;codecs=opus';
         const combined = new Blob(blobs, { type: mimeType });
 
         resolve({

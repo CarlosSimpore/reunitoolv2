@@ -43,7 +43,7 @@
   ],
   "externally_connectable": {
     "matches": [
-      "https://*.gouv.fr/*",
+      "https://reunitool.example.gov.bf/*",
       "http://localhost:3000/*",
       "http://localhost:3001/*",
       "http://127.0.0.1:3000/*",

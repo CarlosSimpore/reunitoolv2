@@ -1,9 +1,34 @@
 (() => {
+  // chrome-extension/security.ts
+  var TRUSTED_ORIGINS = [
+    "https://reunitool.example.gov.bf",
+    "http://localhost:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3001"
+  ];
+  var DEFAULT_TRUSTED_API_URL = "http://localhost:3001";
+  function isTrustedApiUrl(url) {
+    if (!url || typeof url !== "string") {
+      return false;
+    }
+    try {
+      const origin = new URL(url).origin;
+      return TRUSTED_ORIGINS.includes(origin);
+    } catch {
+      return false;
+    }
+  }
+
   // chrome-extension/api/reunitool-client.ts
   var ReunitoolExtensionClient = class {
     async getApiBaseUrl() {
       const data = await chrome.storage.sync.get(["reunitool_api_url"]);
-      return data.reunitool_api_url || "http://localhost:3001";
+      const stored = data.reunitool_api_url;
+      if (stored && isTrustedApiUrl(stored)) {
+        return stored;
+      }
+      return DEFAULT_TRUSTED_API_URL;
     }
     async getPairingToken() {
       const data = await chrome.storage.sync.get(["reunitool_pairing_token"]);
@@ -12,9 +37,8 @@
     async uploadRecording(params) {
       const baseUrl = await this.getApiBaseUrl();
       const token = await this.getPairingToken();
-      const captureMode = params.captureMode || "audio";
-      const ext = captureMode === "video" ? "webm" : "webm";
-      const filename = `recording_${Date.now()}.${ext}`;
+      const captureMode = "audio";
+      const filename = `recording_${Date.now()}.webm`;
       const formData = new FormData();
       formData.append("event", "meeting.recording.ready");
       formData.append("source", "chrome_extension");

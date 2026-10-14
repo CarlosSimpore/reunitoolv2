@@ -5,10 +5,12 @@
  * Supports real upload progress tracking via XMLHttpRequest.
  */
 
+import { isTrustedApiUrl, DEFAULT_TRUSTED_API_URL } from '../security';
+
 export interface ExtensionUploadParams {
   title: string;
   platform: string;
-  captureMode?: 'audio' | 'video';
+  captureMode?: 'audio';
   mimeType?: string;
   meetingUrl: string;
   audioBlob: Blob;
@@ -21,7 +23,11 @@ export interface ExtensionUploadParams {
 export class ReunitoolExtensionClient {
   private async getApiBaseUrl(): Promise<string> {
     const data: Record<string, any> = await chrome.storage.sync.get(['reunitool_api_url']);
-    return (data.reunitool_api_url as string) || 'http://localhost:3001';
+    const stored = data.reunitool_api_url;
+    if (stored && isTrustedApiUrl(stored)) {
+      return stored;
+    }
+    return DEFAULT_TRUSTED_API_URL;
   }
 
   private async getPairingToken(): Promise<string | null> {
@@ -32,9 +38,8 @@ export class ReunitoolExtensionClient {
   async uploadRecording(params: ExtensionUploadParams): Promise<{ meetingId: string; status: string }> {
     const baseUrl = await this.getApiBaseUrl();
     const token = await this.getPairingToken();
-    const captureMode = params.captureMode || 'audio';
-    const ext = captureMode === 'video' ? 'webm' : 'webm';
-    const filename = `recording_${Date.now()}.${ext}`;
+    const captureMode = 'audio';
+    const filename = `recording_${Date.now()}.webm`;
 
     const formData = new FormData();
     formData.append('event', 'meeting.recording.ready');

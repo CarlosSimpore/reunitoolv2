@@ -1,4 +1,10 @@
 /// <reference types="chrome" />
+import {
+  isAuthorizedSender,
+  isTrustedApiUrl,
+  DEFAULT_TRUSTED_API_URL,
+  validatePairingCodeFormat
+} from '../security';
 
 let recordingTabId: number | null = null;
 let currentMeetingSessionId: string | null = null;
@@ -144,7 +150,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 });
 
-async function handleStartRecording(tabId: number, captureMode: 'audio' | 'video', metadata: any) {
+async function handleStartRecording(tabId: number, captureMode: 'audio' = 'audio', metadata: any) {
   // 1. Setup offscreen document
   await setupOffscreenDocument('offscreen/offscreen.html');
 
@@ -227,53 +233,147 @@ async function handleStopRecording() {
   });
 }
 
-// External message listener for Zero-Click web application integration
-chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
-  if (message.type === 'PING') {
-    chrome.storage.sync.get(['reunitool_pairing_token', 'reunitool_api_url']).then(data => {
-      sendResponse({
-        success: true,
-        installed: true,
-        version: chrome.runtime.getManifest().version,
-        paired: Boolean(data.reunitool_pairing_token),
-        apiUrl: data.reunitool_api_url || null
-      });
-    }).catch(err => {
-      sendResponse({ success: false, error: err?.message || String(err) });
+// Helper: retrieve trusted API URL (never accept arbitrary external override)
+async function getTrustedApiUrl(): Promise<string> {
+  const data: Record<string, any> = await chrome.storage.sync.get(['reunitool_api_url']);
+  const stored = data.reunitool_api_url as string | undefined;
+  if (stored && isTrustedApiUrl(stored)) {
+    return stored;
+  }
+  return DEFAULT_TRUSTED_API_URL;
+}
+
+// Helper: strictly validate token against backend /api/auth/me
+async function validateTokenWithBackend(token: string): Promise<boolean> {
+  if (!token || typeof token !== 'string') return false;
+  const apiUrl = await getTrustedApiUrl();
+  try {
+    const res = await fetch(`${apiUrl}/api/auth/me`, {
+      method: 'GET',
+      headers: {
+        'X-Reunitool-Token': token
+      }
     });
+    if (res.ok) {
+      return true;
+    }
+    if (res.status === 401) {
+      // Token is invalid/expired -> revoke locally to prevent stale state
+      await chrome.storage.sync.remove(['reunitool_pairing_token']);
+      return false;
+    }
+    return false;
+  } catch {
+    // If backend is unreachable, do not report true
+    return false;
+  }
+}
+
+// External message listener with mandatory sender validation and code-only pairing
+chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+  // 1. Mandatory Sender Origin Validation
+  if (!isAuthorizedSender(sender.url)) {
+    sendResponse({
+      success: false,
+      error: 'Origine appelante non autorisée'
+    });
+    return false;
+  }
+
+  // 2. Real Status Ping (validates active token against backend)
+  if (message.type === 'PING') {
+    (async () => {
+      try {
+        const data: Record<string, any> = await chrome.storage.sync.get(['reunitool_pairing_token']);
+        let paired = false;
+        const token = data.reunitool_pairing_token as string | undefined;
+        if (token) {
+          paired = await validateTokenWithBackend(token);
+        }
+        sendResponse({
+          success: true,
+          installed: true,
+          version: chrome.runtime.getManifest().version,
+          paired
+        });
+      } catch (err: any) {
+        sendResponse({ success: false, error: err?.message || String(err) });
+      }
+    })();
     return true; // async
   }
 
-  if (message.type === 'AUTO_PAIR') {
-    const { token, apiUrl } = message;
-    if (!token || typeof token !== 'string') {
-      sendResponse({ success: false, error: 'Token de jumelage manquant ou invalide' });
+  // 3. One-Click Pairing with Code:
+  // Receives ONLY short-lived code. Extension directly calls trusted backend and stores token.
+  // Never returns the raw token to the web page!
+  if (message.type === 'PAIR_WITH_CODE') {
+    const validatedCode = validatePairingCodeFormat(message.code);
+    if (!validatedCode) {
+      sendResponse({ success: false, error: 'Code de jumelage manquant ou format invalide' });
       return false;
     }
 
-    const updates: Record<string, string> = { reunitool_pairing_token: token };
-    if (apiUrl && typeof apiUrl === 'string') {
-      updates.reunitool_api_url = apiUrl;
-    }
+    (async () => {
+      try {
+        const apiUrl = await getTrustedApiUrl();
+        const res = await fetch(`${apiUrl}/api/extension/pair`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: validatedCode, label: 'Chrome Extension' })
+        });
 
-    chrome.storage.sync.set(updates).then(() => {
-      sendResponse({ success: true, paired: true });
-    }).catch(err => {
-      sendResponse({ success: false, error: err?.message || String(err) });
-    });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          sendResponse({
+            success: false,
+            error: errData.error || `Échec du jumelage (${res.status})`
+          });
+          return;
+        }
+
+        const data = await res.json();
+        if (!data.token) {
+          sendResponse({ success: false, error: 'Aucun jeton d\'extension délivré par le serveur' });
+          return;
+        }
+
+        // Store token in extension sync storage
+        await chrome.storage.sync.set({ reunitool_pairing_token: data.token });
+
+        // Confirm validity against backend
+        const isValid = await validateTokenWithBackend(data.token);
+        if (!isValid) {
+          sendResponse({ success: false, error: 'Jeton délivré mais rejeté par le serveur' });
+          return;
+        }
+
+        // Send success notification to web page WITHOUT exposing the token
+        sendResponse({ success: true, paired: true });
+      } catch (err: any) {
+        sendResponse({ success: false, error: err?.message || 'Erreur réseau lors du jumelage' });
+      }
+    })();
     return true; // async
   }
 
+  // 4. Status Check
   if (message.type === 'GET_STATUS') {
-    chrome.storage.sync.get(['reunitool_pairing_token', 'reunitool_api_url']).then(data => {
-      sendResponse({
-        success: true,
-        paired: Boolean(data.reunitool_pairing_token),
-        apiUrl: data.reunitool_api_url || null
-      });
-    }).catch(err => {
-      sendResponse({ success: false, error: err?.message || String(err) });
-    });
+    (async () => {
+      try {
+        const data: Record<string, any> = await chrome.storage.sync.get(['reunitool_pairing_token']);
+        let paired = false;
+        const token = data.reunitool_pairing_token as string | undefined;
+        if (token) {
+          paired = await validateTokenWithBackend(token);
+        }
+        sendResponse({
+          success: true,
+          paired
+        });
+      } catch (err: any) {
+        sendResponse({ success: false, error: err?.message || String(err) });
+      }
+    })();
     return true;
   }
 });
