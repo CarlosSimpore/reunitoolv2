@@ -296,7 +296,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
+                      accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.webm"
                       className="hidden"
                       onChange={handleFileSelect}
                     />
@@ -315,7 +315,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                           Glissez-déposez votre enregistrement audio ici
                         </p>
                         <p className="text-[11px] text-neutral-400">
-                          MP3, M4A, OGG, WEBM jusqu'à 250 MB
+                          Formats acceptés : AAC, M4A, MP3, WAV, OGG, WebM (jusqu'à 250 Mo)
                         </p>
                       </div>
                     )}
