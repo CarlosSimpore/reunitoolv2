@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -22,6 +22,7 @@ import {
   Printer,
   Edit3,
   Save,
+  Columns,
   Paperclip,
   Trash2,
   Upload,
@@ -116,6 +117,27 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   const [crVersion, setCrVersion] = useState(1);
   const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.status === 'completed' || meeting.statut === 'VALIDE');
   const [isSavingCr, setIsSavingCr] = useState(false);
+  const [showSplitView, setShowSplitView] = useState(false);
+
+  // Audio player ref & seeking
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const seekToTimestamp = (timestampOrSeconds: string | number) => {
+    if (!audioRef.current) return;
+    let sec = 0;
+    if (typeof timestampOrSeconds === 'number') {
+      sec = timestampOrSeconds;
+    } else {
+      const parts = String(timestampOrSeconds).trim().split(':').map(Number);
+      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+        sec = parts[0] * 60 + parts[1];
+      } else if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+        sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      }
+    }
+    audioRef.current.currentTime = sec;
+    audioRef.current.play().catch(() => {});
+  };
 
   // Actions list
   const [actionsList, setActionsList] = useState<Recommendation[]>(meeting.recommendations || []);
@@ -536,6 +558,27 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         </div>
       </div>
 
+      {/* Persistent Audio Player Banner across all tabs */}
+      {audioSrc && (
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-3.5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3 sticky top-4 z-10 backdrop-blur-md bg-white/95 dark:bg-neutral-900/95">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+            <div className="w-8 h-8 rounded-lg bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Play className="w-4 h-4 ml-0.5" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                <span>Enregistrement Audio de la Séance</span>
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500">Opus 64 kbps</span>
+              </div>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Cliquez sur un horodatage dans la transcription pour écouter l'intervention</p>
+            </div>
+          </div>
+          <div className="w-full sm:flex-1 sm:max-w-md">
+            <audio ref={audioRef} controls className="w-full h-8" src={audioSrc} />
+          </div>
+        </div>
+      )}
+
       {/* 7 Canonical Tabs Navigation */}
       <div className="border-b border-neutral-200 dark:border-neutral-800 flex gap-6 text-xs font-medium overflow-x-auto scrollbar-none">
         <button
@@ -851,92 +894,183 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 )}
               </div>
 
-              {!isOfficialLocked && (
-                <div className="flex items-center gap-2">
-                  {!isEditingCr ? (
-                    <button
-                      onClick={() => setIsEditingCr(true)}
-                      className="px-2.5 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-1.5 transition-colors border border-neutral-200 dark:border-neutral-700"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>Amender le texte</span>
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setIsEditingCr(false)}
-                        className="px-2.5 py-1 text-xs font-medium text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
-                      >
-                        Annuler
-                      </button>
-                      <button
-                        disabled={isSavingCr}
-                        onClick={async () => {
-                          setIsSavingCr(true);
-                          try {
-                            await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
-                              method: 'PATCH',
-                              headers: { 'Content-Type': 'application/json' },
-                              credentials: 'include',
-                              body: JSON.stringify({ synthese_executive: crSummary })
-                            });
-                            setCrVersion(v => v + 1);
-                            setIsEditingCr(false);
-                            fetchAuditEvents();
-                            alert('Nouvelle version du Compte Rendu (amendée) enregistrée et historisée.');
-                          } catch (err: any) {
-                            alert(`Erreur : ${err?.message || 'Sauvegarde échouée'}`);
-                          } finally {
-                            setIsSavingCr(false);
-                          }
-                        }}
-                        className="px-3 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs flex items-center gap-1.5"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>Enregistrer (V{crVersion + 1})</span>
-                      </button>
-                    </div>
-                  )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSplitView(v => !v)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors border ${
+                    showSplitView
+                      ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800 font-semibold'
+                      : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                  }`}
+                  title="Afficher la transcription synchronisée en vis-à-vis"
+                >
+                  <Columns className="w-3.5 h-3.5" />
+                  <span>{showSplitView ? 'Vue standard' : 'Vue bicolonne'}</span>
+                </button>
 
-                  <button
-                    onClick={async () => {
-                      if (!confirm('Confirmez-vous la validation et le verrouillage officiel de cette séance ?')) return;
-                      try {
-                        await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          credentials: 'include',
-                          body: JSON.stringify({ lockOfficial: true, synthese_executive: crSummary })
-                        });
-                        setIsOfficialLocked(true);
-                        fetchAuditEvents();
-                        alert('Version officielle validée, datée et archivée.');
-                      } catch {
-                        setIsOfficialLocked(true);
-                      }
-                    }}
-                    className="px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors"
-                    title="Valider et verrouiller la version officielle"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Valider & Verrouiller Officiel</span>
-                  </button>
-                </div>
-              )}
+                {!isOfficialLocked && (
+                  <div className="flex items-center gap-2">
+                    {!isEditingCr ? (
+                      <button
+                        onClick={() => setIsEditingCr(true)}
+                        className="px-2.5 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg flex items-center gap-1.5 transition-colors border border-neutral-200 dark:border-neutral-700"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Amender le texte</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setIsEditingCr(false)}
+                          className="px-2.5 py-1 text-xs font-medium text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+                        >
+                          Annuler
+                        </button>
+                        <button
+                          disabled={isSavingCr}
+                          onClick={async () => {
+                            setIsSavingCr(true);
+                            try {
+                              await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                credentials: 'include',
+                                body: JSON.stringify({ synthese_executive: crSummary })
+                              });
+                              setCrVersion(v => v + 1);
+                              setIsEditingCr(false);
+                              fetchAuditEvents();
+                              alert('Nouvelle version du Compte Rendu (amendée) enregistrée et historisée.');
+                            } catch (err: any) {
+                              alert(`Erreur : ${err?.message || 'Sauvegarde échouée'}`);
+                            } finally {
+                              setIsSavingCr(false);
+                            }
+                          }}
+                          className="px-3 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs flex items-center gap-1.5"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>Enregistrer (V{crVersion + 1})</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <button
+                      onClick={async () => {
+                        if (!confirm('Confirmez-vous la validation et le verrouillage officiel de cette séance ?')) return;
+                        try {
+                          await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify({ lockOfficial: true, synthese_executive: crSummary })
+                          });
+                          setIsOfficialLocked(true);
+                          fetchAuditEvents();
+                          alert('Version officielle validée, datée et archivée.');
+                        } catch {
+                          setIsOfficialLocked(true);
+                        }
+                      }}
+                      className="px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors"
+                      title="Valider et verrouiller la version officielle"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Valider & Verrouiller Officiel</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {isEditingCr ? (
-              <textarea
-                value={crSummary}
-                onChange={e => setCrSummary(e.target.value)}
-                rows={12}
-                className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
-                placeholder="Rédigez ou amendez la synthèse du compte rendu..."
-              />
-            ) : (
-              <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2 font-sans">
-                {crSummary || 'Aucun compte rendu rédigé pour le moment.'}
+            {showSplitView ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+                {/* Left: Compte Rendu */}
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-neutral-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>Compte Rendu / Synthèse officielle</span>
+                  </div>
+                  {isEditingCr ? (
+                    <textarea
+                      value={crSummary}
+                      onChange={e => setCrSummary(e.target.value)}
+                      rows={18}
+                      className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
+                      placeholder="Rédigez ou amendez la synthèse du compte rendu..."
+                    />
+                  ) : (
+                    <div className="p-4 rounded-lg bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2 font-sans max-h-[600px] overflow-y-auto">
+                      {crSummary || 'Aucun compte rendu rédigé pour le moment.'}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: Verbatim Transcription */}
+                <div className="space-y-3 border-t lg:border-t-0 lg:border-l border-neutral-200 dark:border-neutral-800 lg:pl-6 pt-4 lg:pt-0">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold text-neutral-500 uppercase tracking-wider flex items-center gap-1.5">
+                      <Play className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>Transcription Verbatim</span>
+                    </div>
+                    <span className="text-[11px] text-neutral-400">Cliquez sur un temps pour écouter</span>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2" />
+                    <input
+                      type="text"
+                      placeholder="Filtrer la transcription..."
+                      value={transcriptSearch}
+                      onChange={e => setTranscriptSearch(e.target.value)}
+                      className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+                    {filteredSegments.length > 0 ? (
+                      filteredSegments.map((segment, idx) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-neutral-50/80 dark:bg-neutral-800/40 border border-neutral-100 dark:border-neutral-700/50 space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-neutral-800 dark:text-neutral-200">{segment.speaker || 'Intervenant'}</span>
+                            {(segment.timestamp || segment.time) && (
+                              <button
+                                type="button"
+                                onClick={() => seekToTimestamp((segment.timestamp || segment.time)!)}
+                                className="inline-flex items-center gap-1 font-mono text-[10px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 bg-indigo-50 dark:bg-indigo-950 px-1.5 py-0.5 rounded cursor-pointer"
+                                title="Écouter à partir de ce moment"
+                              >
+                                <Play className="w-2.5 h-2.5" />
+                                <span>{segment.timestamp || segment.time}</span>
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">{segment.text}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-neutral-400 py-4 text-center">
+                        {meeting.transcript ? meeting.transcript : 'Aucune transcription disponible ou filtre sans résultat'}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
+            ) : (
+              isEditingCr ? (
+                <textarea
+                  value={crSummary}
+                  onChange={e => setCrSummary(e.target.value)}
+                  rows={12}
+                  className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
+                  placeholder="Rédigez ou amendez la synthèse du compte rendu..."
+                />
+              ) : (
+                <div className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-line space-y-2 font-sans">
+                  {crSummary || 'Aucun compte rendu rédigé pour le moment.'}
+                </div>
+              )
             )}
           </section>
         </div>
@@ -1003,9 +1137,15 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                           </span>
                         )}
                         {(segment.timestamp || segment.time) && (
-                          <span className="font-mono tabular-nums text-neutral-400 text-[11px]">
-                            {segment.timestamp || segment.time}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => seekToTimestamp((segment.timestamp || segment.time)!)}
+                            className="inline-flex items-center gap-1 font-mono tabular-nums text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 text-[11px] bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 px-1.5 py-0.5 rounded transition-colors cursor-pointer"
+                            title="Écouter à partir de ce moment"
+                          >
+                            <Play className="w-2.5 h-2.5" />
+                            <span>{segment.timestamp || segment.time}</span>
+                          </button>
                         )}
                       </div>
 

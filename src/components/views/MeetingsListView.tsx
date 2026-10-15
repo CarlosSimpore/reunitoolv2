@@ -10,7 +10,7 @@ import {
   Clock,
   ArrowUpDown,
   Plus,
-  Video,
+  Radio,
   FileAudio
 } from 'lucide-react';
 import { Meeting, MeetingPlatform, getMeetingStatusLabel, getMeetingStatusBadgeClass } from '../../types/meeting';
@@ -47,14 +47,18 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
 
     // Status
     if (statusFilter !== 'all') {
-      if (statusFilter === 'ready' && m.status !== 'completed') return false;
+      const canonical = m.statut || m.status;
+      if (statusFilter === 'valide' && canonical !== 'VALIDE' && canonical !== 'completed') return false;
+      if (statusFilter === 'a_reviser' && canonical !== 'A_REVISER') return false;
       if (
-        statusFilter === 'processing' &&
-        !['uploading', 'processing', 'transcribing', 'analyzing', 'generating_document'].includes(m.status)
+        statusFilter === 'en_cours' &&
+        canonical !== 'EN_COURS' &&
+        !['uploading', 'processing', 'transcribing', 'analyzing', 'generating_document'].includes(canonical)
       ) {
         return false;
       }
-      if (statusFilter === 'failed' && m.status !== 'failed') return false;
+      if (statusFilter === 'brouillon' && canonical !== 'BROUILLON') return false;
+      if (statusFilter === 'failed' && canonical !== 'failed') return false;
     }
 
     // Confidentiality
@@ -180,9 +184,11 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
             className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
           >
             <option value="all">Tous les statuts</option>
-            <option value="ready">Ready (Terminé)</option>
-            <option value="processing">Processing (En cours)</option>
-            <option value="failed">Failed (Erreur)</option>
+            <option value="valide">Validé (officiel)</option>
+            <option value="a_reviser">À réviser (en attente)</option>
+            <option value="en_cours">En cours de traitement</option>
+            <option value="brouillon">Brouillon</option>
+            <option value="failed">Échec de traitement</option>
           </select>
 
           {/* Confidential select */}
@@ -195,6 +201,39 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
             <option value="confidential_only">Confidentiel uniquement</option>
             <option value="standard">Standard</option>
           </select>
+        </div>
+
+        {/* Quick Filter Chips */}
+        <div className="flex items-center gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800 flex-wrap text-[11px]">
+          <span className="text-neutral-400 font-medium">Filtres rapides :</span>
+          <button
+            type="button"
+            onClick={() => { setStatusFilter('all'); setConfidentialFilter('all'); setPlatformFilter('all'); setSearch(''); }}
+            className={`px-2.5 py-1 rounded-md font-medium transition-colors ${statusFilter === 'all' && confidentialFilter === 'all' && platformFilter === 'all' ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200 dark:border-indigo-800' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'}`}
+          >
+            Toutes ({meetings.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'a_reviser' ? 'all' : 'a_reviser')}
+            className={`px-2.5 py-1 rounded-md font-medium transition-colors ${statusFilter === 'a_reviser' ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-semibold border border-amber-300 dark:border-amber-800' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'}`}
+          >
+            À réviser ({meetings.filter(m => (m.statut || m.status) === 'A_REVISER').length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'valide' ? 'all' : 'valide')}
+            className={`px-2.5 py-1 rounded-md font-medium transition-colors ${statusFilter === 'valide' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold border border-emerald-300 dark:border-emerald-800' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'}`}
+          >
+            Validées ({meetings.filter(m => (m.statut || m.status) === 'VALIDE' || m.status === 'completed').length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfidentialFilter(confidentialFilter === 'confidential_only' ? 'all' : 'confidential_only')}
+            className={`px-2.5 py-1 rounded-md font-medium transition-colors ${confidentialFilter === 'confidential_only' ? 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 font-semibold border border-rose-300 dark:border-rose-800' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'}`}
+          >
+            Confidentielles ({meetings.filter(m => m.confidential).length})
+          </button>
         </div>
       </div>
 

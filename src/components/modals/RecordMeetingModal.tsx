@@ -83,6 +83,7 @@ export const RecordMeetingModal: React.FC<RecordMeetingModalProps> = ({
     });
     return `Séance de cabinet du ${dateStr}`;
   });
+  const [meetingType, setMeetingType] = useState('CABINET');
   const [isConfidential, setIsConfidential] = useState(false);
   const [participantsInput, setParticipantsInput] = useState('');
   const [isPaused, setIsPaused] = useState(false);
@@ -340,6 +341,7 @@ export const RecordMeetingModal: React.FC<RecordMeetingModalProps> = ({
       formData.append('is_confidentiel', String(isConfidential));
       formData.append('capture_mode', 'audio');
       formData.append('mime_type', recordedAudioBlob.type);
+      formData.append('document_type', meetingType);
 
       const parsedParticipants = participantsInput
         .split(/[,;\n]/)
@@ -501,6 +503,22 @@ export const RecordMeetingModal: React.FC<RecordMeetingModalProps> = ({
                   className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
                   placeholder="Ex : Réunion de cadrage / Comité de direction"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
+                  Type de séance & Gabarit d'acte
+                </label>
+                <select
+                  value={meetingType}
+                  onChange={e => setMeetingType(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
+                >
+                  <option value="CABINET">Séance de cabinet (Relevé synthétique des décisions)</option>
+                  <option value="COMITE_TECHNIQUE">Comité technique / Groupe de travail</option>
+                  <option value="CASEM_SOLENNEL">CASEM / Conseil d'administration (PV officiel)</option>
+                  <option value="DIRECTION">Réunion de direction / Coordination générale</option>
+                </select>
               </div>
 
               <div className="flex items-center gap-2 pt-1">

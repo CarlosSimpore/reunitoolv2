@@ -9,7 +9,7 @@ import {
   AlertCircle,
   Loader2,
   Users,
-  Video,
+  Shield,
   FileAudio,
   Sparkles,
   ExternalLink

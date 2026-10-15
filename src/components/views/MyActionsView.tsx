@@ -8,7 +8,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   LayoutGrid,
-  ListFilter
+  ListFilter,
+  Search
 } from 'lucide-react';
 import { Meeting } from '../../types/meeting';
 import { kanbanRepository, KanbanTask } from '../../services/kanban-repository';
@@ -25,6 +26,8 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
 }) => {
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+  const [search, setSearch] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState<string>('all');
 
   // Load tasks from backend /api/kanban or fallback to meeting recommendations
   useEffect(() => {
@@ -121,6 +124,21 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
     }
   };
 
+  const filteredTasks = tasks.filter(t => {
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      const match =
+        t.titre?.toLowerCase().includes(q) ||
+        t.responsable_nom?.toLowerCase().includes(q) ||
+        t.meetingTitle?.toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    if (priorityFilter !== 'all' && t.priorite !== priorityFilter) {
+      return false;
+    }
+    return true;
+  });
+
   const columns: { key: 'A_FAIRE' | 'EN_COURS' | 'TERMINE'; title: string; color: string }[] = [
     { key: 'A_FAIRE', title: 'À FAIRE', color: 'bg-amber-500' },
     { key: 'EN_COURS', title: 'EN COURS', color: 'bg-blue-500' },
@@ -168,11 +186,37 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
         </div>
       </div>
 
+      {/* Search & Priority Filter Bar */}
+      <div className="flex flex-col sm:flex-row gap-3 p-3 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            placeholder="Rechercher une action par intitulé, responsable ou réunion..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-indigo-500"
+          />
+        </div>
+
+        <select
+          value={priorityFilter}
+          onChange={e => setPriorityFilter(e.target.value)}
+          className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
+        >
+          <option value="all">Toutes les priorités</option>
+          <option value="P1-Critique">P1 - Critique (Urgent)</option>
+          <option value="P2-Haute">P2 - Haute</option>
+          <option value="P3-Moyenne">P3 - Moyenne</option>
+          <option value="P4-Basse">P4 - Basse</option>
+        </select>
+      </div>
+
       {viewMode === 'kanban' ? (
         /* Interactive 3-Column Kanban Board */
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {columns.map(col => {
-            const colTasks = tasks.filter(t => t.statut === col.key);
+            const colTasks = filteredTasks.filter(t => t.statut === col.key);
             return (
               <div
                 key={col.key}
@@ -312,7 +356,12 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
       ) : (
         /* Detailed List View */
         <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden shadow-xs divide-y divide-neutral-200 dark:divide-neutral-800">
-          {tasks.map(task => {
+          {filteredTasks.length === 0 ? (
+            <div className="p-8 text-center text-xs text-neutral-400">
+              Aucune action ne correspond à vos critères de recherche.
+            </div>
+          ) : (
+            filteredTasks.map(task => {
             const overdue = task.statut !== 'TERMINE' && isOverdue(task.echeance);
             return (
               <div
@@ -349,7 +398,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
                 </div>
               </div>
             );
-          })}
+          }))}
         </div>
       )}
     </div>
