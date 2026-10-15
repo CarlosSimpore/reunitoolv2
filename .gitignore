@@ -9,3 +9,10 @@ coverage/
 data/
 *.tmp
 
+# BMAD Method & Agent Skills
+_bmad/
+_bmad-output/
+.agent/
+.agents/
+.claude/
+.cursor/
