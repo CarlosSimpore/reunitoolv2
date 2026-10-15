@@ -1,0 +1,73 @@
+name: REUNItool Production CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: cd-prod
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Production Quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Strict Typecheck
+        run: npm run lint
+
+      - name: Run Test Suite
+        run: npm test
+        env:
+          NODE_ENV: test
+          ALLOW_DEV_AUTH_BYPASS: 'true'
+
+      - name: Build Web Application
+        run: npm run build
+
+      - name: Build Chrome Extension
+        run: npm run build:extension
+
+      - name: Archive Production Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: reunitool-production-dist
+          path: |
+            dist/
+            chrome-extension/dist/
+          retention-days: 14
+
+  deploy:
+    name: Production Deployment Release
+    needs: verify
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Execute Production Deployment
+        run: |
+          echo "🚀 Initiating production deployment for commit ${GITHUB_SHA}"
+          echo "Triggered by merge/push into 'main'"
+          if [ -n "${{ secrets.PROD_DEPLOY_WEBHOOK_URL }}" ]; then
+            curl -f -X POST "${{ secrets.PROD_DEPLOY_WEBHOOK_URL }}" \
+              -H "Content-Type: application/json" \
+              -d "{\"ref\": \"${GITHUB_REF}\", \"commit\": \"${GITHUB_SHA}\", \"repo\": \"${GITHUB_REPOSITORY}\", \"actor\": \"${GITHUB_ACTOR}\"}"
+            echo "✅ Production deployment webhook triggered successfully."
+          else
+            echo "ℹ️ PROD_DEPLOY_WEBHOOK_URL secret not defined. Artifacts built and ready for production hosting."
+          fi

@@ -1,0 +1,46 @@
+name: REUNItool CI Pipeline
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Code Quality, Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Strict Typecheck & Lint
+        run: npm run lint
+
+      - name: Run Test Suite (Security, Auth, Integration, Media)
+        run: npm test
+        env:
+          NODE_ENV: test
+          ALLOW_DEV_AUTH_BYPASS: 'true'
+
+      - name: Build Web Application
+        run: npm run build
+
+      - name: Build Chrome Extension
+        run: npm run build:extension

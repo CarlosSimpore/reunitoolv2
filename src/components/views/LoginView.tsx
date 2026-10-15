@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Radio, Lock, Mail, ArrowRight, ShieldCheck, UserCheck } from 'lucide-react';
+import { Radio, Lock, Mail, ArrowRight, ShieldCheck, UserCheck, Eye, EyeOff } from 'lucide-react';
 
 interface LoginViewProps {
   onLoginSuccess: (user: any) => void;
@@ -8,8 +8,13 @@ interface LoginViewProps {
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const isDevOrDemo =
+    (typeof import.meta !== 'undefined' && import.meta.env?.DEV) ||
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,13 +67,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             Connexion sécurisée
           </h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Plateforme de transcription et synthèse de réunions institutionnelles
+            Plateforme souveraine de transcription et d'analyse de séances institutionnelles
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg text-xs text-red-600 dark:text-red-400">
-            {error}
+          <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-red-500" />
+            <span>{error}</span>
           </div>
         )}
 
@@ -97,13 +103,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             <div className="relative">
               <Lock className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full pl-9 pr-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full pl-9 pr-10 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(v => !v)}
+                className="absolute right-3 top-2.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
+                aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -123,55 +137,57 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           </button>
         </form>
 
-        {/* Quick Role Selectors for testing */}
-        <div className="mt-8 pt-6 border-t border-neutral-200 dark:border-neutral-800">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 mb-3">
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Comptes de démonstration pré-configurés :</span>
+        {/* Quick Role Selectors for testing - ONLY rendered in dev / demo mode */}
+        {isDevOrDemo && (
+          <div className="mt-8 pt-6 border-t border-neutral-200 dark:border-neutral-800">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 mb-3">
+              <UserCheck className="w-3.5 h-3.5 text-amber-500" />
+              <span>Environnement de test · Accès rapides pré-configurés :</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-left">
+              <button
+                type="button"
+                onClick={() => setQuickUser('dircab@sante.gouv.fr')}
+                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
+              >
+                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Dir. Cabinet</div>
+                <div className="text-[10px] text-neutral-400">dircab@sante.gouv.fr</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setQuickUser('agent@sante.gouv.fr')}
+                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
+              >
+                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Agent de saisie</div>
+                <div className="text-[10px] text-neutral-400">agent@sante.gouv.fr</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setQuickUser('admin@reunitool.gouv.fr')}
+                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
+              >
+                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Super Admin</div>
+                <div className="text-[10px] text-neutral-400">admin@reunitool.gouv.fr</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setQuickUser('charge.mission@sante.gouv.fr')}
+                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
+              >
+                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Chargé de mission</div>
+                <div className="text-[10px] text-neutral-400">charge.mission@sante.gouv.fr</div>
+              </button>
+            </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2 text-left">
-            <button
-              type="button"
-              onClick={() => setQuickUser('dircab@sante.gouv.fr')}
-              className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-            >
-              <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Dir. Cabinet</div>
-              <div className="text-[10px] text-neutral-400">dircab@sante.gouv.fr</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickUser('agent@sante.gouv.fr')}
-              className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-            >
-              <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Agent de saisie</div>
-              <div className="text-[10px] text-neutral-400">agent@sante.gouv.fr</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickUser('admin@reunitool.gouv.fr')}
-              className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-            >
-              <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Super Admin</div>
-              <div className="text-[10px] text-neutral-400">admin@reunitool.gouv.fr</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickUser('charge.mission@sante.gouv.fr')}
-              className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-            >
-              <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Chargé de mission</div>
-              <div className="text-[10px] text-neutral-400">charge.mission@sante.gouv.fr</div>
-            </button>
-          </div>
-        </div>
+        )}
 
         <div className="mt-6 flex items-center justify-center gap-1.5 text-[10px] text-neutral-400">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Isolation des données par Row-Level Security (PostgreSQL)</span>
+          <span>Session chiffrée HttpOnly · Isolation des données PostgreSQL RLS</span>
         </div>
       </div>
     </div>
