@@ -226,3 +226,4 @@ test('10. Google Meet, Zoom et Microsoft Teams toujours supportés', () => {
   assert.ok(contentMatches.some(m => m.includes('zoom.us')));
   assert.ok(contentMatches.some(m => m.includes('teams.microsoft.com') || m.includes('teams.cloud.microsoft')));
 });
+

@@ -58,3 +58,4 @@ export function validatePairingCodeFormat(code: unknown): string | null {
   }
   return trimmed;
 }
+
