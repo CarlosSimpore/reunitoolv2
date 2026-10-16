@@ -1,0 +1,104 @@
+# ==============================================================================
+# REUNItool Production Orchestration
+# Usage:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+# ==============================================================================
+
+services:
+  # 1. Main Application (API & Web Client)
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reunitool-app
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - PORT=3001
+      - NODE_ENV=production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - app_data:/app/data
+    networks:
+      - reunitool-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # 2. Canonical Database: PostgreSQL 17 with Row-Level Security (RLS)
+  postgres:
+    image: postgres:17-alpine
+    container_name: reunitool-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reunitool}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Database password required}
+      POSTGRES_DB: ${POSTGRES_DB:-reunitool_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/migrations/002_rls_policies.sql:/docker-entrypoint-initdb.d/02_rls.sql:ro
+      - ./db/migrations/003_indexes.sql:/docker-entrypoint-initdb.d/03_indexes.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/04_seed.sql:ro
+    networks:
+      - reunitool-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-reunitool} -d ${POSTGRES_DB:-reunitool_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 3. Sovereign S3-compatible Object Storage (MinIO)
+  # If using external AWS S3, Cloudflare R2 or Scaleway, you can disable this service.
+  minio:
+    image: minio/minio:latest
+    container_name: reunitool-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:?Storage access key required}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:?Storage secret key required}
+    volumes:
+      - minio_data:/data
+    networks:
+      - reunitool-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # 4. Reverse Proxy with Automated TLS / HTTPS (Caddy)
+  reverse-proxy:
+    image: caddy:2.9-alpine
+    container_name: reunitool-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - reunitool-net
+
+volumes:
+  app_data:
+  postgres_data:
+  minio_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  reunitool-net:
+    driver: bridge
+

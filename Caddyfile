@@ -1,0 +1,47 @@
+# ==============================================================================
+# REUNItool Production Caddy Configuration
+# Automatic TLS certificates (Let's Encrypt), Security Headers, and Reverse Proxy
+# ==============================================================================
+
+{$DOMAIN_NAME:localhost} {
+    # 1. Reverse proxy all traffic to the REUNItool Node.js container
+    reverse_proxy app:3001 {
+        # Transparent header forwarding
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+
+        # Generous timeouts for large audio upload processing
+        transport http {
+            response_header_timeout 600s
+            read_timeout 600s
+            write_timeout 600s
+        }
+    }
+
+    # 2. Modern Compression (zstd & gzip)
+    encode zstd gzip
+
+    # 3. Institutional Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+        -Server
+    }
+
+    # 4. Limit request payload to 350MB (allowing up to 300MB audio uploads + metadata)
+    request_body {
+        max_size 350MB
+    }
+
+    # 5. Access and Error Logging
+    log {
+        output stdout
+        format console
+    }
+}
+
