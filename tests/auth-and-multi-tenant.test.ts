@@ -262,3 +262,122 @@ test('Auth API - logout terminates session', async () => {
   );
   assert.equal(sessionInDb, null);
 });
+
+test('Organization Registration - creates organization, structure and admin without mock', async () => {
+  const payload = {
+    org_nom: 'Ministère de la Transition Digitale',
+    org_sigle: 'MTDP',
+    org_secteur: 'Technologies & Innovation',
+    structure_nom: 'Direction de la Gouvernance Numérique',
+    structure_sigle: 'DGN',
+    nom: 'Ouédraogo',
+    prenom: 'Salif',
+    email: 'salif.ouedraogo@numerique.gouv.bf',
+    password: 'SuperSecuredPassword2026!'
+  };
+
+  const res = await fetch(`${baseUrl}/api/auth/register-org`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  assert.equal(res.status, 201);
+  const data = await res.json();
+  assert.equal(data.success, true);
+  assert.equal(data.user.email, 'salif.ouedraogo@numerique.gouv.bf');
+  assert.equal(data.user.role, 'directeur_cabinet');
+  assert.equal(data.organisation.nom, 'Ministère de la Transition Digitale');
+  assert.equal(data.organisation.sigle, 'MTDP');
+  assert.ok(data.structure.id);
+  assert.equal(data.structure.nom, 'Direction de la Gouvernance Numérique');
+  assert.equal(data.user.structure_id, data.structure.id);
+
+  // Verify Set-Cookie header contains session
+  const setCookie = res.headers.get('set-cookie');
+  assert.ok(setCookie);
+  assert.match(setCookie, /reunitool_session=/);
+  assert.match(setCookie, /HttpOnly/i);
+
+  // Duplicate email registration rejected
+  const dupRes = await fetch(`${baseUrl}/api/auth/register-org`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(dupRes.status, 409);
+});
+
+test('Structures Management - allows managing directions and assigning users to structures', async () => {
+  // 1. Log in as Salif (registered admin of MTDP)
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'salif.ouedraogo@numerique.gouv.bf',
+      password: 'SuperSecuredPassword2026!'
+    })
+  });
+  assert.equal(loginRes.status, 200);
+  const sessionToken = cookie.parseCookie(loginRes.headers.get('set-cookie')!)['reunitool_session'];
+
+  // 2. List initial structures
+  const listRes = await fetch(`${baseUrl}/api/structures`, {
+    headers: { Cookie: `reunitool_session=${sessionToken}` }
+  });
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.ok(Array.isArray(listData.structures));
+  assert.equal(listData.structures.length, 1);
+  assert.equal(listData.structures[0].nom, 'Direction de la Gouvernance Numérique');
+
+  // 3. Create a second structure
+  const createStructRes = await fetch(`${baseUrl}/api/structures`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: `reunitool_session=${sessionToken}`
+    },
+    body: JSON.stringify({
+      nom: 'Direction de la Cybersécurité et de la Souveraineté',
+      sigle: 'DCS',
+      description: 'Protection des infrastructures critiques'
+    })
+  });
+  assert.equal(createStructRes.status, 201);
+  const structData = await createStructRes.json();
+  assert.ok(structData.structure.id);
+  assert.equal(structData.structure.sigle, 'DCS');
+
+  // 4. Create an agent user in the newly created structure
+  const createUserRes = await fetch(`${baseUrl}/api/users`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: `reunitool_session=${sessionToken}`
+    },
+    body: JSON.stringify({
+      nom: 'Sawadogo',
+      prenom: 'Fatou',
+      email: 'fatou.sawadogo@numerique.gouv.bf',
+      role: 'agent',
+      structure_id: structData.structure.id,
+      password: 'AgentPassword2026!'
+    })
+  });
+  assert.equal(createUserRes.status, 201);
+  const userData = await createUserRes.json();
+  assert.equal(userData.user.structure_id, structData.structure.id);
+
+  // 5. List users and check structure name is populated
+  const usersRes = await fetch(`${baseUrl}/api/users`, {
+    headers: { Cookie: `reunitool_session=${sessionToken}` }
+  });
+  assert.equal(usersRes.status, 200);
+  const usersListData = await usersRes.json();
+  const createdUser = usersListData.users.find((u: any) => u.email === 'fatou.sawadogo@numerique.gouv.bf');
+  assert.ok(createdUser);
+  assert.equal(createdUser.structure_id, structData.structure.id);
+  assert.equal(createdUser.structure_nom, 'Direction de la Cybersécurité et de la Souveraineté');
+});
+

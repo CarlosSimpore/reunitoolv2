@@ -9,6 +9,8 @@ import { MyActionsView } from './components/views/MyActionsView';
 import { DocumentsView } from './components/views/DocumentsView';
 import { SettingsView } from './components/views/SettingsView';
 import { LoginView } from './components/views/LoginView';
+import { LandingPageView } from './components/views/LandingPageView';
+import { RegisterView } from './components/views/RegisterView';
 import { CommandPalette } from './components/modals/CommandPalette';
 import { UploadMeetingModal } from './components/modals/UploadMeetingModal';
 import { RecordMeetingModal } from './components/modals/RecordMeetingModal';
@@ -22,6 +24,7 @@ const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_D
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
+  const [unauthView, setUnauthView] = useState<'landing' | 'login' | 'register'>('landing');
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<NavigationTab>('home');
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
@@ -59,6 +62,7 @@ export default function App() {
       console.error(e);
     } finally {
       setCurrentUser(null);
+      setUnauthView('landing');
     }
   };
 
@@ -200,11 +204,30 @@ export default function App() {
   }
 
   if (!currentUser) {
+    if (unauthView === 'login') {
+      return (
+        <LoginView
+          onLoginSuccess={user => setCurrentUser(user)}
+          onNavigateToRegister={() => setUnauthView('register')}
+          onNavigateToHome={() => setUnauthView('landing')}
+        />
+      );
+    }
+
+    if (unauthView === 'register') {
+      return (
+        <RegisterView
+          onRegisterSuccess={user => setCurrentUser(user)}
+          onNavigateToLogin={() => setUnauthView('login')}
+          onNavigateToHome={() => setUnauthView('landing')}
+        />
+      );
+    }
+
     return (
-      <LoginView
-        onLoginSuccess={user => {
-          setCurrentUser(user);
-        }}
+      <LandingPageView
+        onNavigateToLogin={() => setUnauthView('login')}
+        onNavigateToRegister={() => setUnauthView('register')}
       />
     );
   }

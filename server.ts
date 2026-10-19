@@ -310,8 +310,123 @@ app.get('/api/health', async (_req, res) => {
 });
 
 /* ========================================================================== */
-/* AUTHENTICATION ENDPOINTS                                                   */
+/* AUTHENTICATION & REGISTRATION ENDPOINTS                                    */
 /* ========================================================================== */
+
+app.post('/api/auth/register-org', async (req, res) => {
+  const {
+    org_nom,
+    org_sigle,
+    org_secteur,
+    structure_nom,
+    structure_sigle,
+    nom,
+    prenom,
+    email,
+    password
+  } = req.body;
+
+  if (!org_nom || !org_sigle || !nom || !prenom || !email || !password) {
+    return res.status(400).json({ error: 'Tous les champs obligatoires doivent être renseignés' });
+  }
+
+  if (typeof password !== 'string' || password.length < 12) {
+    return res.status(400).json({ error: 'Le mot de passe doit comporter au moins 12 caractères' });
+  }
+
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'Format d\'adresse email invalide' });
+  }
+
+  try {
+    const repo = getMeetingRepository();
+    const existing = await repo.findUserByEmail(normalizedEmail);
+    if (existing) {
+      return res.status(409).json({ error: 'Un compte avec cette adresse email existe déjà' });
+    }
+
+    // 1. Create Organisation
+    const org = await repo.createOrganisation({
+      nom: String(org_nom).trim(),
+      sigle: String(org_sigle).trim().toUpperCase(),
+      secteur: org_secteur ? String(org_secteur).trim() : 'Administration publique'
+    });
+
+    // 2. Create initial structure if provided (or default to Cabinet)
+    const structName = structure_nom?.trim() || 'Cabinet de Direction';
+    const structSigle = structure_sigle?.trim() || 'CAB';
+    const tempContext: TenantContext = {
+      orgId: org.id,
+      userId: '',
+      role: 'directeur_cabinet'
+    };
+    const structure = await repo.createStructure(tempContext, {
+      nom: structName,
+      sigle: structSigle,
+      description: 'Structure administrative initiale'
+    });
+
+    // 3. Hash password and create initial administrator
+    const passwordHash = await argon2.hash(password);
+    const user = await repo.createUser({
+      organisation_id: org.id,
+      structure_id: structure.id,
+      nom: String(nom).trim(),
+      prenom: String(prenom).trim(),
+      email: normalizedEmail,
+      password_hash: passwordHash,
+      role: 'directeur_cabinet'
+    });
+
+    // 4. Create Session and authenticate immediately
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = sha256(rawToken);
+    const expiresAt = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
+    await repo.createSession(user.id, tokenHash, expiresAt);
+
+    await repo.addAuditEvent({ orgId: org.id, userId: user.id, role: user.role }, {
+      reunion_id: null,
+      type_action: 'user_created',
+      description: `Organisation ${org.nom} (${org.sigle}) inscrite avec l'administrateur ${user.prenom} ${user.nom}`,
+      details: { org_id: org.id, user_id: user.id }
+    }).catch(() => {});
+
+    const isSecure = process.env.NODE_ENV === 'production';
+    const cookieSerialized = cookie.stringifySetCookie({
+      name: 'reunitool_session',
+      value: rawToken,
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 72 * 3600
+    });
+    res.setHeader('Set-Cookie', cookieSerialized);
+
+    return res.status(201).json({
+      success: true,
+      user: {
+        id: user.id,
+        nom: user.nom,
+        prenom: user.prenom,
+        email: user.email,
+        role: user.role,
+        organisation_id: org.id,
+        organisation_nom: org.nom,
+        organisation_sigle: org.sigle,
+        structure_id: structure.id,
+        structure_nom: structure.nom
+      },
+      organisation: org,
+      structure
+    });
+  } catch (err: any) {
+    console.error('[REUNItool Register Org Error]', err);
+    return res.status(500).json({ error: 'Erreur lors de la création de l\'organisation' });
+  }
+});
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
@@ -477,6 +592,7 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: 'Utilisateur introuvable' });
     }
+    const org = await repo.getOrganisation(user.organisation_id);
 
     return res.json({
       authenticated: true,
@@ -486,11 +602,84 @@ app.get('/api/auth/me', authenticate, async (req, res) => {
         prenom: user.prenom,
         email: user.email,
         role: user.role,
-        organisation_id: user.organisation_id
+        organisation_id: user.organisation_id,
+        organisation_nom: org?.nom,
+        organisation_sigle: org?.sigle,
+        structure_id: user.structure_id,
+        structure_nom: user.structure_nom
       },
       tenant: req.tenantContext,
       capabilities: ROLE_CAPABILITIES[user.role] || []
     });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+/* ========================================================================== */
+/* STRUCTURES & DEPARTMENTS MANAGEMENT                                        */
+/* ========================================================================== */
+
+app.get('/api/structures', authenticate, async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const structures = await repo.listStructures(req.tenantContext);
+    return res.json({ structures });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.post('/api/structures', authenticate, requireCap('user.manage'), async (req, res) => {
+  const { nom, sigle, description, parent_id } = req.body;
+  if (!nom || typeof nom !== 'string' || !nom.trim()) {
+    return res.status(400).json({ error: 'Le nom de la structure est requis' });
+  }
+
+  try {
+    const repo = getMeetingRepository();
+    const structure = await repo.createStructure(req.tenantContext, {
+      nom: nom.trim(),
+      sigle: sigle ? String(sigle).trim().toUpperCase() : undefined,
+      description: description ? String(description).trim() : undefined,
+      parent_id: parent_id || null
+    });
+    return res.status(201).json({ structure });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.patch('/api/structures/:id', authenticate, requireCap('user.manage'), async (req, res) => {
+  const { id } = req.params;
+  const { nom, sigle, description, actif } = req.body;
+
+  try {
+    const repo = getMeetingRepository();
+    const updated = await repo.updateStructure(req.tenantContext, id, {
+      nom,
+      sigle,
+      description,
+      actif
+    });
+    if (!updated) {
+      return res.status(404).json({ error: 'Structure introuvable' });
+    }
+    return res.json({ structure: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.delete('/api/structures/:id', authenticate, requireCap('user.manage'), async (req, res) => {
+  const { id } = req.params;
+  try {
+    const repo = getMeetingRepository();
+    const ok = await repo.deleteStructure(req.tenantContext, id);
+    if (!ok) {
+      return res.status(404).json({ error: 'Structure introuvable' });
+    }
+    return res.json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
   }
@@ -511,7 +700,7 @@ app.get('/api/users', authenticate, requireCap('user.manage'), async (req, res) 
 });
 
 app.post('/api/users', authenticate, requireCap('user.manage'), async (req, res) => {
-  const { nom, prenom, email, password, role } = req.body;
+  const { nom, prenom, email, password, role, structure_id } = req.body;
   if (!nom || !prenom || !email || !password || !role) {
     return res.status(400).json({ error: 'Tous les champs sont requis' });
   }
@@ -526,6 +715,7 @@ app.post('/api/users', authenticate, requireCap('user.manage'), async (req, res)
     const passwordHash = await argon2.hash(password);
     const created = await repo.createUser({
       organisation_id: req.tenantContext.orgId,
+      structure_id: structure_id || null,
       nom,
       prenom,
       email,
@@ -537,7 +727,7 @@ app.post('/api/users', authenticate, requireCap('user.manage'), async (req, res)
       reunion_id: null,
       type_action: 'user_created',
       description: `Utilisateur ${prenom} ${nom} (${email}) créé avec rôle ${role}`,
-      details: { created_user_id: created.id, role }
+      details: { created_user_id: created.id, role, structure_id }
     }).catch(() => {});
 
     return res.status(201).json({
@@ -547,7 +737,9 @@ app.post('/api/users', authenticate, requireCap('user.manage'), async (req, res)
         prenom: created.prenom,
         email: created.email,
         role: created.role,
-        actif: created.actif
+        actif: created.actif,
+        structure_id: created.structure_id,
+        structure_nom: created.structure_nom
       }
     });
   } catch (err: any) {

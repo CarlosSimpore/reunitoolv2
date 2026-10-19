@@ -1,20 +1,22 @@
 import React, { useState } from 'react';
-import { Radio, Lock, Mail, ArrowRight, ShieldCheck, UserCheck, Eye, EyeOff } from 'lucide-react';
+import { Radio, Lock, Mail, ArrowRight, ShieldCheck, Eye, EyeOff, ArrowLeft, Building2 } from 'lucide-react';
 
 interface LoginViewProps {
   onLoginSuccess: (user: any) => void;
+  onNavigateToRegister: () => void;
+  onNavigateToHome: () => void;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
+export const LoginView: React.FC<LoginViewProps> = ({
+  onLoginSuccess,
+  onNavigateToRegister,
+  onNavigateToHome
+}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  const isDevOrDemo =
-    (typeof import.meta !== 'undefined' && import.meta.env?.DEV) ||
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +30,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email: email.trim(), password })
       });
 
       const data = await res.json();
@@ -44,35 +46,41 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }
   };
 
-  const setQuickUser = (userEmail: string) => {
-    setEmail(userEmail);
-    setPassword('Password123!');
-  };
-
   return (
-    <div className="min-h-screen w-screen flex items-center justify-center bg-neutral-50 dark:bg-neutral-950 p-4">
-      <div className="w-full max-w-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-xl p-8">
-        {/* Brand */}
-        <div className="flex items-center justify-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md">
-            <Radio className="w-5 h-5" />
+    <div className="min-h-screen w-screen flex flex-col items-center justify-center bg-neutral-50 dark:bg-neutral-950 p-4">
+      <div className="w-full max-w-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-xl p-8">
+        {/* Navigation Bar */}
+        <div className="flex items-center justify-between mb-6">
+          <button
+            type="button"
+            onClick={onNavigateToHome}
+            className="inline-flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Accueil</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white shadow-sm">
+              <Radio className="w-4 h-4" />
+            </div>
+            <span className="text-sm font-bold tracking-tight text-neutral-900 dark:text-white">
+              REUNItool
+            </span>
           </div>
-          <span className="text-xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            REUNItool
-          </span>
         </div>
 
         <div className="text-center mb-6">
           <h2 className="text-lg font-bold text-neutral-900 dark:text-white">
-            Connexion sécurisée
+            Connexion institutionnelle
           </h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Plateforme souveraine de transcription et d'analyse de séances institutionnelles
+            Accédez à l'espace sécurisé de votre organisation
           </p>
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+          <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0 text-red-500" />
             <span>{error}</span>
           </div>
@@ -90,7 +98,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 required
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="nom@ministere.gouv.fr"
+                placeholder="prenom.nom@institution.gouv.bf"
                 className="w-full pl-9 pr-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -124,7 +132,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium text-xs rounded-lg transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+            className="w-full mt-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium text-xs rounded-xl transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer"
           >
             {loading ? (
               <span>Vérification...</span>
@@ -137,53 +145,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           </button>
         </form>
 
-        {/* Quick Role Selectors for testing - ONLY rendered in dev / demo mode */}
-        {isDevOrDemo && (
-          <div className="mt-8 pt-6 border-t border-neutral-200 dark:border-neutral-800">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 mb-3">
-              <UserCheck className="w-3.5 h-3.5 text-amber-500" />
-              <span>Environnement de test · Accès rapides pré-configurés :</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-left">
-              <button
-                type="button"
-                onClick={() => setQuickUser('dircab@sante.gouv.fr')}
-                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-              >
-                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Dir. Cabinet</div>
-                <div className="text-[10px] text-neutral-400">dircab@sante.gouv.fr</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setQuickUser('agent@sante.gouv.fr')}
-                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-              >
-                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Agent de saisie</div>
-                <div className="text-[10px] text-neutral-400">agent@sante.gouv.fr</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setQuickUser('admin@reunitool.gouv.fr')}
-                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-              >
-                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Super Admin</div>
-                <div className="text-[10px] text-neutral-400">admin@reunitool.gouv.fr</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setQuickUser('charge.mission@sante.gouv.fr')}
-                className="p-2 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors text-left"
-              >
-                <div className="text-[11px] font-semibold text-neutral-900 dark:text-white">Chargé de mission</div>
-                <div className="text-[10px] text-neutral-400">charge.mission@sante.gouv.fr</div>
-              </button>
-            </div>
-          </div>
-        )}
+        <div className="mt-8 pt-6 border-t border-neutral-200 dark:border-neutral-800 text-center">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            Votre organisation n'est pas encore enregistrée ?
+          </p>
+          <button
+            type="button"
+            onClick={onNavigateToRegister}
+            className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors cursor-pointer"
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>Inscrire une nouvelle organisation</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
         <div className="mt-6 flex items-center justify-center gap-1.5 text-[10px] text-neutral-400">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />

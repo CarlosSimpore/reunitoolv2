@@ -11,6 +11,7 @@ import type {
   DbOrganisation,
   DbReunion,
   DbSession,
+  DbStructure,
   DbTacheKanban,
   DbUtilisateur,
   N8nCallbackPayload,
@@ -22,6 +23,7 @@ import type { Meeting } from '../../src/types/meeting';
 
 export class FallbackMeetingRepository implements IMeetingRepository {
   private organisations: Map<string, DbOrganisation> = new Map();
+  private structures: Map<string, DbStructure> = new Map();
   private users: Map<string, DbUtilisateur> = new Map();
   private sessions: Map<string, DbSession> = new Map(); // key = token_hash
   private reunions: Map<string, DbReunion> = new Map();
@@ -48,6 +50,18 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     };
     this.organisations.set(defaultOrg.id, defaultOrg);
 
+    const defaultStructure: DbStructure = {
+      id: '33333333-3333-3333-3333-333333333333',
+      organisation_id: defaultOrg.id,
+      nom: 'Cabinet du Ministre',
+      sigle: 'CAB',
+      description: 'Cabinet ministériel et coordination exécutive',
+      parent_id: null,
+      actif: true,
+      created_at: '2026-10-01T08:00:00Z'
+    };
+    this.structures.set(defaultStructure.id, defaultStructure);
+
     // Hash for 'Password123!'
     const seedHash = '$argon2id$v=19$m=65536,p=4,t=3$GaGaKMeEt3jLerI56K/M5g$sbd+a3IlRjphJfBymoHtF752j5qYGjE4MDWpSoShruU';
 
@@ -55,6 +69,8 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       {
         id: '22222222-2222-2222-2222-222222222222',
         organisation_id: defaultOrg.id,
+        structure_id: defaultStructure.id,
+        structure_nom: defaultStructure.nom,
         nom: 'Diallo',
         prenom: 'Mamadou',
         email: 'dircab@sante.gouv.fr',
@@ -648,11 +664,19 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     email: string;
     password_hash: string;
     role: UserRole;
+    structure_id?: string | null;
   }): Promise<DbUtilisateur> {
     const id = crypto.randomUUID();
+    let structureNom: string | undefined = undefined;
+    if (params.structure_id) {
+      const s = this.structures.get(params.structure_id);
+      if (s) structureNom = s.nom;
+    }
     const user: DbUtilisateur = {
       id,
       organisation_id: params.organisation_id,
+      structure_id: params.structure_id || null,
+      structure_nom: structureNom,
       nom: params.nom,
       prenom: params.prenom,
       email: params.email.toLowerCase().trim(),
@@ -668,6 +692,13 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   async listUsers(context: TenantContext): Promise<DbUtilisateur[]> {
     return Array.from(this.users.values())
       .filter(u => u.organisation_id === context.orgId)
+      .map(u => {
+        if (u.structure_id && !u.structure_nom) {
+          const s = this.structures.get(u.structure_id);
+          if (s) return { ...u, structure_nom: s.nom };
+        }
+        return u;
+      })
       .sort((a, b) => a.nom.localeCompare(b.nom));
   }
 
@@ -706,6 +737,11 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const org = this.organisations.get(user.organisation_id);
     if (!org) return null;
 
+    if (user.structure_id && !user.structure_nom) {
+      const s = this.structures.get(user.structure_id);
+      if (s) user.structure_nom = s.nom;
+    }
+
     session.last_used_at = new Date().toISOString();
     return { session, user, org };
   }
@@ -739,8 +775,28 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     return true;
   }
 
+  // Organisation
   async getOrganisation(orgId: string): Promise<DbOrganisation | null> {
     return this.organisations.get(orgId) || null;
+  }
+
+  async createOrganisation(params: {
+    nom: string;
+    sigle: string;
+    secteur?: string;
+    quota_heures_mensuel?: number;
+  }): Promise<DbOrganisation> {
+    const id = crypto.randomUUID();
+    const org: DbOrganisation = {
+      id,
+      nom: params.nom.trim(),
+      sigle: params.sigle.trim().toUpperCase(),
+      secteur: params.secteur?.trim() || 'Administration publique',
+      quota_heures_mensuel: params.quota_heures_mensuel || 50,
+      created_at: new Date().toISOString()
+    };
+    this.organisations.set(id, org);
+    return org;
   }
 
   async updateOrganisationRetention(orgId: string, days: number): Promise<boolean> {
@@ -748,6 +804,63 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (!org) return false;
     org.audio_retention_days = days;
     return true;
+  }
+
+  // Structures (Directions / Pôles)
+  async createStructure(
+    context: TenantContext,
+    params: {
+      nom: string;
+      sigle?: string;
+      description?: string;
+      parent_id?: string | null;
+    }
+  ): Promise<DbStructure> {
+    const id = crypto.randomUUID();
+    const structure: DbStructure = {
+      id,
+      organisation_id: context.orgId,
+      nom: params.nom.trim(),
+      sigle: params.sigle?.trim().toUpperCase(),
+      description: params.description?.trim(),
+      parent_id: params.parent_id || null,
+      actif: true,
+      created_at: new Date().toISOString()
+    };
+    this.structures.set(id, structure);
+    return structure;
+  }
+
+  async listStructures(context: TenantContext): Promise<DbStructure[]> {
+    return Array.from(this.structures.values())
+      .filter(s => s.organisation_id === context.orgId)
+      .sort((a, b) => a.nom.localeCompare(b.nom));
+  }
+
+  async getStructure(context: TenantContext, id: string): Promise<DbStructure | null> {
+    const s = this.structures.get(id);
+    if (!s || s.organisation_id !== context.orgId) return null;
+    return s;
+  }
+
+  async updateStructure(
+    context: TenantContext,
+    id: string,
+    updates: Partial<Pick<DbStructure, 'nom' | 'sigle' | 'description' | 'actif'>>
+  ): Promise<DbStructure | null> {
+    const s = this.structures.get(id);
+    if (!s || s.organisation_id !== context.orgId) return null;
+    if (updates.nom !== undefined) s.nom = updates.nom.trim();
+    if (updates.sigle !== undefined) s.sigle = updates.sigle.trim().toUpperCase();
+    if (updates.description !== undefined) s.description = updates.description;
+    if (updates.actif !== undefined) s.actif = updates.actif;
+    return s;
+  }
+
+  async deleteStructure(context: TenantContext, id: string): Promise<boolean> {
+    const s = this.structures.get(id);
+    if (!s || s.organisation_id !== context.orgId) return false;
+    return this.structures.delete(id);
   }
 
   // Meeting Attachments

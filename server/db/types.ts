@@ -72,6 +72,7 @@ export const ROLE_CAPABILITIES: Record<UserRole, readonly Capability[]> = {
     'template.read',
     'template.manage',
     'template.assign',
+    'user.manage',
     'extension.manage',
     'audit.read',
     'kanban.update'
@@ -110,9 +111,22 @@ export interface DbOrganisation {
   created_at: string;
 }
 
+export interface DbStructure {
+  id: string;
+  organisation_id: string;
+  nom: string;
+  sigle?: string;
+  description?: string;
+  parent_id?: string | null;
+  actif: boolean;
+  created_at: string;
+}
+
 export interface DbUtilisateur {
   id: string;
   organisation_id: string;
+  structure_id?: string | null;
+  structure_nom?: string;
   nom: string;
   prenom: string;
   email: string;
@@ -178,6 +192,7 @@ export interface DbReunion {
   capture_mode: 'audio';
   source: string;
   document_template_id?: string;
+  structure_id?: string | null;
   processing_error?: string;
   created_at: string;
   updated_at: string;

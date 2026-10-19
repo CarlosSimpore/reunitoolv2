@@ -17,7 +17,8 @@ import {
   Users,
   Plus,
   Shield,
-  ArrowUpRight
+  ArrowUpRight,
+  Layers
 } from 'lucide-react';
 import { IntegrationHealth, HealthFetchState } from '../../types/integration';
 import {
@@ -35,11 +36,14 @@ interface SettingsUser {
   role: string;
   organisation_id: string;
   organisation_nom?: string;
+  structure_id?: string | null;
+  structure_nom?: string | null;
 }
 
 export type SettingsSection =
   | 'profile'
   | 'organization'
+  | 'structures'
   | 'users'
   | 'templates'
   | 'integrations'
@@ -152,6 +156,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  // Structures management state
+  interface StructureItem {
+    id: string;
+    organisation_id?: string;
+    nom: string;
+    sigle?: string | null;
+    description?: string | null;
+    actif?: boolean;
+    created_at?: string;
+  }
+
+  const [structuresList, setStructuresList] = useState<StructureItem[]>([]);
+  const [isLoadingStructures, setIsLoadingStructures] = useState(false);
+  const [newStructureNom, setNewStructureNom] = useState('');
+  const [newStructureSigle, setNewStructureSigle] = useState('');
+  const [newStructureDesc, setNewStructureDesc] = useState('');
+  const [isCreatingStructure, setIsCreatingStructure] = useState(false);
+  const [structureMessage, setStructureMessage] = useState<string | null>(null);
+
+  const fetchStructures = async () => {
+    setIsLoadingStructures(true);
+    try {
+      const res = await fetch('/api/structures', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setStructuresList(data.structures || []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoadingStructures(false);
+    }
+  };
+
+  const handleCreateStructure = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStructureNom.trim()) return;
+    setIsCreatingStructure(true);
+    setStructureMessage(null);
+    try {
+      const res = await fetch('/api/structures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          nom: newStructureNom.trim(),
+          sigle: newStructureSigle.trim() || undefined,
+          description: newStructureDesc.trim() || undefined
+        })
+      });
+      if (res.ok) {
+        setStructureMessage('Structure créée avec succès !');
+        setNewStructureNom('');
+        setNewStructureSigle('');
+        setNewStructureDesc('');
+        fetchStructures();
+      } else {
+        const err = await res.json();
+        setStructureMessage(`Erreur: ${err.error || 'Échec création'}`);
+      }
+    } catch {
+      setStructureMessage('Erreur réseau');
+    } finally {
+      setIsCreatingStructure(false);
+    }
+  };
+
   // Users management state
   const [usersList, setUsersList] = useState<any[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
@@ -160,6 +231,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newUserPrenom, setNewUserPrenom] = useState('');
   const [newUserRole, setNewUserRole] = useState('agent');
   const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserStructureId, setNewUserStructureId] = useState('');
   const [isCreatingUser, setIsCreatingUser] = useState(false);
   const [userActionMessage, setUserActionMessage] = useState<string | null>(null);
 
@@ -193,6 +265,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           nom: newUserNom,
           prenom: newUserPrenom,
           role: newUserRole,
+          structure_id: newUserStructureId || undefined,
           password: newUserPassword
         })
       });
@@ -202,6 +275,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setNewUserNom('');
         setNewUserPrenom('');
         setNewUserPassword('');
+        setNewUserStructureId('');
         fetchUsers();
       } else {
         const err = await res.json();
@@ -231,11 +305,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   useEffect(() => {
+    if (activeSection === 'structures') {
+      fetchStructures();
+    }
     if (activeSection === 'templates') {
       fetchTemplates();
     }
     if (activeSection === 'users') {
       fetchUsers();
+      fetchStructures();
     }
     if (activeSection === 'security') {
       fetchAuditLogs();
@@ -376,8 +454,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {[
           { id: 'profile' as const, label: 'Profil', icon: User },
           { id: 'organization' as const, label: 'Organisation', icon: Building },
-          ...(userRole === 'super_admin'
-            ? [{ id: 'users' as const, label: 'Utilisateurs', icon: Users }]
+          ...(['super_admin', 'directeur_cabinet'].includes(userRole)
+            ? [
+                { id: 'structures' as const, label: 'Directions & Structures', icon: Layers },
+                { id: 'users' as const, label: 'Utilisateurs', icon: Users }
+              ]
             : []),
           ...(['super_admin', 'directeur_cabinet'].includes(userRole)
             ? [{ id: 'templates' as const, label: 'Modèles de documents', icon: FileText }]
@@ -454,6 +535,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-300 cursor-not-allowed focus:outline-hidden"
               />
             </div>
+
+            {user?.structure_nom && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+                  Direction / Structure de rattachement
+                </label>
+                <input
+                  readOnly
+                  type="text"
+                  value={user.structure_nom}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-300 cursor-not-allowed focus:outline-hidden"
+                />
+              </div>
+            )}
           </div>
 
           <div className="pt-2 flex items-center gap-2 text-xs text-neutral-500">
@@ -553,6 +648,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
 
+            <div className="p-3.5 bg-neutral-50 dark:bg-neutral-950 rounded-lg text-xs space-y-2 border border-neutral-200/80 dark:border-neutral-800">
+              <div className="flex items-center justify-between">
+                <p className="font-semibold text-neutral-700 dark:text-neutral-300">
+                  Directions & Structures administratives
+                </p>
+                {['super_admin', 'directeur_cabinet'].includes(userRole) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('structures')}
+                    className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 underline cursor-pointer"
+                  >
+                    Gérer les structures &rarr;
+                  </button>
+                )}
+              </div>
+              <p className="text-neutral-500 text-[11px]">
+                REUNItool prend en charge la hiérarchie institutionnelle complète (Cabinet, Secrétariat Général, Directions Générales et Opérationnelles) avec affectation fine des agents et des séances de travail.
+              </p>
+            </div>
+
             <div className="p-3 bg-neutral-50 dark:bg-neutral-950 rounded-lg text-xs text-neutral-500 space-y-1 border border-neutral-200/80 dark:border-neutral-800">
               <p className="font-semibold text-neutral-700 dark:text-neutral-300">
                 Gouvernance et confidentialité (v2.5)
@@ -561,6 +676,139 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Toutes les séances de travail et procès-verbaux sont cloisonnés au niveau PostgreSQL par organisation via <code className="font-mono text-[10px] bg-neutral-200/70 dark:bg-neutral-800 px-1 py-0.5 rounded">app.current_org_id</code>. Les réunions confidentielles sont réservées au Directeur de Cabinet et au Super Administrateur.
               </p>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Structures Section */}
+      {activeSection === 'structures' && (
+        <div className="space-y-6">
+          {/* Create new structure form */}
+          <form onSubmit={handleCreateStructure} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Nouvelle Direction ou Structure</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Définissez les directions métiers ou services administratifs de votre organisation.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isCreatingStructure || !newStructureNom.trim()}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Créer la structure</span>
+              </button>
+            </div>
+
+            {structureMessage && (
+              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                {structureMessage}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Nom de la direction / structure
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex : Direction des Systèmes d'Information"
+                  value={newStructureNom}
+                  onChange={e => setNewStructureNom(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Sigle / Acronyme
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex : DSI"
+                  value={newStructureSigle}
+                  onChange={e => setNewStructureSigle(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden uppercase"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Description / Missions du pôle (facultatif)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Périmètre d'action, rattachement hiérarchique..."
+                  value={newStructureDesc}
+                  onChange={e => setNewStructureDesc(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                />
+              </div>
+            </div>
+          </form>
+
+          {/* List existing structures */}
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                Structures et Directions actives ({structuresList.length})
+              </h3>
+              <button
+                type="button"
+                onClick={fetchStructures}
+                className="px-2.5 py-1 text-xs text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded flex items-center gap-1 border border-neutral-200 dark:border-neutral-700 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLoadingStructures ? 'animate-spin' : ''}`} />
+                <span>Actualiser</span>
+              </button>
+            </div>
+
+            {isLoadingStructures ? (
+              <p className="text-xs text-neutral-400 py-6 text-center">Chargement des structures...</p>
+            ) : structuresList.length === 0 ? (
+              <p className="text-xs text-neutral-400 py-6 text-center">Aucune structure configurée dans votre organisation.</p>
+            ) : (
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                {structuresList.map(s => (
+                  <div key={s.id} className="py-3.5 flex items-center justify-between first:pt-0 last:pb-0">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+                          {s.nom}
+                        </span>
+                        {s.sigle && (
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold">
+                            {s.sigle}
+                          </span>
+                        )}
+                      </div>
+                      {s.description && (
+                        <p className="text-[11px] text-neutral-500">
+                          {s.description}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-[10px] font-mono text-neutral-400">
+                        {s.created_at ? new Date(s.created_at).toLocaleDateString() : ''}
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        Actif
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1065,7 +1313,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </select>
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  Direction / Structure de rattachement
+                </label>
+                <select
+                  value={newUserStructureId}
+                  onChange={e => setNewUserStructureId(e.target.value)}
+                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
+                >
+                  <option value="">-- Sans structure spécifique --</option>
+                  {structuresList.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.nom} {s.sigle ? `(${s.sigle})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Mot de passe temporaire (min 8 car.)
                 </label>
@@ -1110,7 +1376,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      {u.structure_nom && (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 font-medium">
+                          {u.structure_sigle || u.structure_nom}
+                        </span>
+                      )}
                       <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                         {formatRole(u.role)}
                       </span>

@@ -12,6 +12,7 @@ import type {
   DbOrganisation,
   DbReunion,
   DbSession,
+  DbStructure,
   DbTacheKanban,
   DbUtilisateur,
   N8nCallbackPayload,
@@ -87,6 +88,7 @@ export interface IMeetingRepository {
     email: string;
     password_hash: string;
     role: UserRole;
+    structure_id?: string | null;
   }): Promise<DbUtilisateur>;
   listUsers(context: TenantContext): Promise<DbUtilisateur[]>;
   updateUserStatus(context: TenantContext, userId: string, actif: boolean): Promise<boolean>;
@@ -101,7 +103,32 @@ export interface IMeetingRepository {
 
   // Organisation
   getOrganisation(orgId: string): Promise<DbOrganisation | null>;
+  createOrganisation(params: {
+    nom: string;
+    sigle: string;
+    secteur?: string;
+    quota_heures_mensuel?: number;
+  }): Promise<DbOrganisation>;
   updateOrganisationRetention(orgId: string, days: number): Promise<boolean>;
+
+  // Structures (Directions / Pôles)
+  createStructure(
+    context: TenantContext,
+    params: {
+      nom: string;
+      sigle?: string;
+      description?: string;
+      parent_id?: string | null;
+    }
+  ): Promise<DbStructure>;
+  listStructures(context: TenantContext): Promise<DbStructure[]>;
+  getStructure(context: TenantContext, id: string): Promise<DbStructure | null>;
+  updateStructure(
+    context: TenantContext,
+    id: string,
+    updates: Partial<Pick<DbStructure, 'nom' | 'sigle' | 'description' | 'actif'>>
+  ): Promise<DbStructure | null>;
+  deleteStructure(context: TenantContext, id: string): Promise<boolean>;
 
   updateReunion(
     context: TenantContext,
@@ -795,16 +822,18 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     email: string;
     password_hash: string;
     role: UserRole;
+    structure_id?: string | null;
   }): Promise<DbUtilisateur> {
     const id = crypto.randomUUID();
     const res = await this.pool.query(
       `INSERT INTO utilisateurs (
-        id, organisation_id, nom, prenom, email, password_hash, role, actif
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+        id, organisation_id, structure_id, nom, prenom, email, password_hash, role, actif
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
       RETURNING *;`,
       [
         id,
         params.organisation_id,
+        params.structure_id || null,
         params.nom,
         params.prenom,
         params.email.toLowerCase().trim(),
@@ -818,9 +847,11 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   async listUsers(context: TenantContext): Promise<DbUtilisateur[]> {
     return withTenantContext(this.pool, context, async client => {
       const res = await client.query(
-        `SELECT id, organisation_id, nom, prenom, email, role, actif, created_at
-         FROM utilisateurs
-         ORDER BY nom ASC, prenom ASC;`
+        `SELECT u.id, u.organisation_id, u.structure_id, u.nom, u.prenom, u.email, u.role, u.actif, u.created_at,
+                s.nom as structure_nom, s.sigle as structure_sigle
+         FROM utilisateurs u
+         LEFT JOIN structures s ON u.structure_id = s.id
+         ORDER BY u.nom ASC, u.prenom ASC;`
       );
       return res.rows;
     });
@@ -851,11 +882,13 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   async getSessionWithUser(tokenHash: string): Promise<{ session: DbSession; user: DbUtilisateur; org: DbOrganisation } | null> {
     const q = `
       SELECT s.*,
-             u.id as user_id, u.organisation_id, u.nom, u.prenom, u.email, u.role, u.actif, u.created_at as user_created_at,
+             u.id as user_id, u.organisation_id, u.structure_id, u.nom, u.prenom, u.email, u.role, u.actif, u.created_at as user_created_at,
+             str.nom as structure_nom, str.sigle as structure_sigle,
              o.id as org_id, o.nom as org_nom, o.sigle as org_sigle, o.secteur as org_secteur, o.quota_heures_mensuel, o.created_at as org_created_at
       FROM sessions s
       JOIN utilisateurs u ON s.user_id = u.id
       JOIN organisations o ON u.organisation_id = o.id
+      LEFT JOIN structures str ON u.structure_id = str.id
       WHERE s.token_hash = $1
         AND s.expires_at > NOW()
         AND u.actif IS TRUE
@@ -931,12 +964,119 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     return res.rows[0] || null;
   }
 
+  async createOrganisation(params: {
+    nom: string;
+    sigle: string;
+    secteur?: string;
+    quota_heures_mensuel?: number;
+  }): Promise<DbOrganisation> {
+    const id = crypto.randomUUID();
+    const res = await this.pool.query(
+      `INSERT INTO organisations (id, nom, sigle, secteur, quota_heures_mensuel)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *;`,
+      [
+        id,
+        params.nom.trim(),
+        params.sigle.trim().toUpperCase(),
+        params.secteur?.trim() || null,
+        params.quota_heures_mensuel || 50
+      ]
+    );
+    return res.rows[0];
+  }
+
   async updateOrganisationRetention(orgId: string, days: number): Promise<boolean> {
     const res = await this.pool.query(
       `UPDATE organisations SET audio_retention_days = $1 WHERE id = $2;`,
       [days, orgId]
     );
     return (res.rowCount || 0) > 0;
+  }
+
+  // Structures (Directions / Pôles)
+  async createStructure(
+    context: TenantContext,
+    params: {
+      nom: string;
+      sigle?: string;
+      description?: string;
+      parent_id?: string | null;
+    }
+  ): Promise<DbStructure> {
+    return withTenantContext(this.pool, context, async client => {
+      const id = crypto.randomUUID();
+      const res = await client.query(
+        `INSERT INTO structures (id, organisation_id, nom, sigle, description, parent_id, actif)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+         RETURNING *;`,
+        [
+          id,
+          context.orgId,
+          params.nom.trim(),
+          params.sigle?.trim().toUpperCase() || null,
+          params.description?.trim() || null,
+          params.parent_id || null
+        ]
+      );
+      return res.rows[0];
+    });
+  }
+
+  async listStructures(context: TenantContext): Promise<DbStructure[]> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT * FROM structures
+         WHERE organisation_id = $1
+         ORDER BY nom ASC;`,
+        [context.orgId]
+      );
+      return res.rows;
+    });
+  }
+
+  async getStructure(context: TenantContext, id: string): Promise<DbStructure | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `SELECT * FROM structures WHERE id = $1 AND organisation_id = $2 LIMIT 1;`,
+        [id, context.orgId]
+      );
+      return res.rows[0] || null;
+    });
+  }
+
+  async updateStructure(
+    context: TenantContext,
+    id: string,
+    updates: Partial<Pick<DbStructure, 'nom' | 'sigle' | 'description' | 'actif'>>
+  ): Promise<DbStructure | null> {
+    return withTenantContext(this.pool, context, async client => {
+      const current = await this.getStructure(context, id);
+      if (!current) return null;
+      const nom = updates.nom !== undefined ? updates.nom.trim() : current.nom;
+      const sigle = updates.sigle !== undefined ? updates.sigle.trim().toUpperCase() : current.sigle;
+      const description = updates.description !== undefined ? updates.description : current.description;
+      const actif = updates.actif !== undefined ? updates.actif : current.actif;
+
+      const res = await client.query(
+        `UPDATE structures
+         SET nom = $1, sigle = $2, description = $3, actif = $4
+         WHERE id = $5 AND organisation_id = $6
+         RETURNING *;`,
+        [nom, sigle, description, actif, id, context.orgId]
+      );
+      return res.rows[0] || null;
+    });
+  }
+
+  async deleteStructure(context: TenantContext, id: string): Promise<boolean> {
+    return withTenantContext(this.pool, context, async client => {
+      const res = await client.query(
+        `DELETE FROM structures WHERE id = $1 AND organisation_id = $2;`,
+        [id, context.orgId]
+      );
+      return (res.rowCount || 0) > 0;
+    });
   }
 
   // Meeting Attachments
