@@ -16,15 +16,18 @@ import { UploadMeetingModal } from './components/modals/UploadMeetingModal';
 import { RecordMeetingModal } from './components/modals/RecordMeetingModal';
 import { GoogleDocPreviewModal } from './components/modals/GoogleDocPreviewModal';
 import { ShareMeetingModal } from './components/modals/ShareMeetingModal';
+import { Brand } from './components/public/Brand';
 import { meetingRepository } from './services/meeting-repository';
 import { Meeting } from './types/meeting';
 import { UPCOMING_MEETINGS } from './services/demo-data';
 
 const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo';
+type PublicView = 'landing' | 'login' | 'register';
+const publicViewFromLocation = (): PublicView => window.location.hash === '#connexion' ? 'login' : window.location.hash === '#inscription' ? 'register' : 'landing';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [unauthView, setUnauthView] = useState<'landing' | 'login' | 'register'>('landing');
+  const [unauthView, setUnauthView] = useState<PublicView>(publicViewFromLocation);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<NavigationTab>('home');
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
@@ -36,6 +39,33 @@ export default function App() {
       return false;
     }
   });
+
+  const navigatePublic = (view: PublicView) => {
+    const hash = view === 'login' ? '#connexion' : view === 'register' ? '#inscription' : '';
+    if (window.location.hash !== hash) window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
+    setUnauthView(view);
+    window.scrollTo(0, 0);
+  };
+
+  useEffect(() => {
+    const syncPublicView = () => setUnauthView(publicViewFromLocation());
+    window.addEventListener('popstate', syncPublicView);
+    window.addEventListener('hashchange', syncPublicView);
+    return () => {
+      window.removeEventListener('popstate', syncPublicView);
+      window.removeEventListener('hashchange', syncPublicView);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = currentUser ? 'REUNItool — Espace de travail' : unauthView === 'login' ? 'Connexion — REUNItool' : unauthView === 'register' ? 'Créer une organisation — REUNItool' : 'REUNItool — De la séance aux décisions suivies';
+    if (currentUser || isAuthLoading) return;
+    const frame = requestAnimationFrame(() => {
+      const title = document.querySelector<HTMLElement>('.auth-form-content h1');
+      if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [unauthView, currentUser, isAuthLoading]);
 
   // Check authenticated session
   const checkAuth = async () => {
@@ -62,7 +92,7 @@ export default function App() {
       console.error(e);
     } finally {
       setCurrentUser(null);
-      setUnauthView('landing');
+      navigatePublic('landing');
     }
   };
 
@@ -194,11 +224,9 @@ export default function App() {
 
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen w-screen flex items-center justify-center bg-neutral-50 dark:bg-neutral-950">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs text-neutral-500 font-medium">Authentification REUNItool...</p>
-        </div>
+      <div className="public-site public-loading" role="status">
+        <Brand />
+        <span>Préparation de votre espace…</span>
       </div>
     );
   }
@@ -208,8 +236,8 @@ export default function App() {
       return (
         <LoginView
           onLoginSuccess={user => setCurrentUser(user)}
-          onNavigateToRegister={() => setUnauthView('register')}
-          onNavigateToHome={() => setUnauthView('landing')}
+          onNavigateToRegister={() => navigatePublic('register')}
+          onNavigateToHome={() => navigatePublic('landing')}
         />
       );
     }
@@ -218,16 +246,16 @@ export default function App() {
       return (
         <RegisterView
           onRegisterSuccess={user => setCurrentUser(user)}
-          onNavigateToLogin={() => setUnauthView('login')}
-          onNavigateToHome={() => setUnauthView('landing')}
+          onNavigateToLogin={() => navigatePublic('login')}
+          onNavigateToHome={() => navigatePublic('landing')}
         />
       );
     }
 
     return (
       <LandingPageView
-        onNavigateToLogin={() => setUnauthView('login')}
-        onNavigateToRegister={() => setUnauthView('register')}
+        onNavigateToLogin={() => navigatePublic('login')}
+        onNavigateToRegister={() => navigatePublic('register')}
       />
     );
   }

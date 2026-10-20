@@ -1,349 +1,385 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from "react";
 import {
-  Radio,
-  Lock,
-  Mail,
-  User,
-  Building,
+  ArrowLeft,
   ArrowRight,
-  ShieldCheck,
+  Check,
+  ChevronDown,
   Eye,
   EyeOff,
-  Layers,
-  ArrowLeft
-} from 'lucide-react';
+  LoaderCircle,
+} from "lucide-react";
+import { AuthLayout, FormField } from "../public/AuthLayout";
 
 interface RegisterViewProps {
   onRegisterSuccess: (user: any) => void;
   onNavigateToLogin: () => void;
   onNavigateToHome: () => void;
 }
+const emptyValues = {
+  org_nom: "",
+  org_sigle: "",
+  org_secteur: "",
+  structure_nom: "",
+  structure_sigle: "",
+  prenom: "",
+  nom: "",
+  email: "",
+  password: "",
+  confirmPassword: "",
+};
+type Values = typeof emptyValues;
 
 export const RegisterView: React.FC<RegisterViewProps> = ({
   onRegisterSuccess,
   onNavigateToLogin,
-  onNavigateToHome
+  onNavigateToHome,
 }) => {
-  const [orgNom, setOrgNom] = useState('');
-  const [orgSigle, setOrgSigle] = useState('');
-  const [orgSecteur, setOrgSecteur] = useState('');
-  const [structureNom, setStructureNom] = useState('');
-  const [structureSigle, setStructureSigle] = useState('');
-  const [nom, setNom] = useState('');
-  const [prenom, setPrenom] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [step, setStep] = useState(0);
+  const [values, setValues] = useState<Values>(emptyValues);
+  const [errors, setErrors] = useState<Partial<Record<keyof Values, string>>>(
+    {},
+  );
   const [showPassword, setShowPassword] = useState(false);
+  const [optionalOpen, setOptionalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const change =
+    (key: keyof Values) => (event: React.ChangeEvent<HTMLInputElement>) => {
+      setValues((previous) => ({ ...previous, [key]: event.target.value }));
+      setErrors((previous) => ({ ...previous, [key]: undefined }));
+    };
+  const moveTo = (next: number) => {
+    setStep(next);
+    setErrors({});
     setError(null);
-
-    if (!orgNom.trim() || !orgSigle.trim() || !nom.trim() || !prenom.trim() || !email.trim() || !password) {
-      setError('Veuillez remplir tous les champs obligatoires.');
+    requestAnimationFrame(() => headingRef.current?.focus());
+  };
+  const validate = () => {
+    const next: Partial<Record<keyof Values, string>> = {};
+    if (step === 0) {
+      if (!values.org_nom.trim())
+        next.org_nom = "Indiquez le nom de votre organisation.";
+      if (!values.org_sigle.trim()) next.org_sigle = "Indiquez son sigle.";
+    } else {
+      if (!values.prenom.trim()) next.prenom = "Indiquez votre prénom.";
+      if (!values.nom.trim()) next.nom = "Indiquez votre nom.";
+      const emailInput = document.getElementById(
+        "register-email",
+      ) as HTMLInputElement | null;
+      if (!values.email.trim() || !emailInput?.validity.valid)
+        next.email = "Indiquez une adresse email valide.";
+      if (values.password.length < 12)
+        next.password = "Utilisez au moins 12 caractères.";
+      if (values.confirmPassword !== values.password || !values.confirmPassword)
+        next.confirmPassword =
+          "Les deux mots de passe doivent être identiques.";
+    }
+    setErrors(next);
+    const first = Object.keys(next)[0];
+    if (first)
+      requestAnimationFrame(() =>
+        document.getElementById(`register-${first}`)?.focus(),
+      );
+    return Object.keys(next).length === 0;
+  };
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (loading || !validate()) return;
+    if (step === 0) {
+      moveTo(1);
       return;
     }
-
-    if (password.length < 12) {
-      setError('Le mot de passe doit comporter au moins 12 caractères.');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setError('Les mots de passe ne correspondent pas.');
-      return;
-    }
-
+    setError(null);
     setLoading(true);
-
     try {
-      const res = await fetch('/api/auth/register-org', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+      const response = await fetch("/api/auth/register-org", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
-          org_nom: orgNom.trim(),
-          org_sigle: orgSigle.trim(),
-          org_secteur: orgSecteur.trim() || undefined,
-          structure_nom: structureNom.trim() || undefined,
-          structure_sigle: structureSigle.trim() || undefined,
-          nom: nom.trim(),
-          prenom: prenom.trim(),
-          email: email.trim(),
-          password
-        })
+          org_nom: values.org_nom.trim(),
+          org_sigle: values.org_sigle.trim(),
+          org_secteur: values.org_secteur.trim() || undefined,
+          structure_nom: values.structure_nom.trim() || undefined,
+          structure_sigle: values.structure_sigle.trim() || undefined,
+          nom: values.nom.trim(),
+          prenom: values.prenom.trim(),
+          email: values.email.trim(),
+          password: values.password,
+        }),
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Erreur lors de l\'inscription de l\'organisation');
-      }
-
+      const data = await response.json().catch(() => null);
+      if (!response.ok)
+        throw new Error(
+          data?.error ||
+            "La création de l’espace est momentanément impossible. Réessayez.",
+        );
+      if (!data?.user)
+        throw new Error("La création n’a pas pu être confirmée. Réessayez.");
       onRegisterSuccess(data.user);
-    } catch (err: any) {
-      setError(err?.message || 'Erreur réseau lors de l\'inscription');
+    } catch (failure) {
+      setError(
+        failure instanceof TypeError
+          ? "Connexion au service impossible. Vos informations sont conservées sur cette page ; réessayez."
+          : failure instanceof Error
+            ? failure.message
+            : "La création a échoué. Réessayez.",
+      );
+      requestAnimationFrame(() => errorRef.current?.focus());
     } finally {
       setLoading(false);
     }
   };
-
   return (
-    <div className="min-h-screen w-screen flex flex-col items-center justify-center bg-neutral-50 dark:bg-neutral-950 p-4 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-xl p-6 sm:p-8 my-8">
-        {/* Navigation back */}
-        <div className="flex items-center justify-between mb-6">
-          <button
-            type="button"
-            onClick={onNavigateToHome}
-            className="inline-flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Accueil</span>
-          </button>
-
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white shadow-sm">
-              <Radio className="w-4 h-4" />
-            </div>
-            <span className="text-sm font-bold tracking-tight text-neutral-900 dark:text-white">
-              REUNItool
+    <AuthLayout onHome={onNavigateToHome} kind="register">
+      <div className="auth-form-content register-content">
+        <div
+          className="registration-progress"
+          aria-label={`Étape ${step + 1} sur 2`}
+        >
+          <span className={step === 0 ? "current" : "completed"}>
+            {step > 0 ? <Check size={13} /> : "1"}
+            <span>Organisation</span>
+          </span>
+          <i />
+          <span className={step === 1 ? "current" : ""}>
+            2<span>Votre compte</span>
+          </span>
+        </div>
+        <h1 tabIndex={-1} ref={headingRef}>
+          {step === 0 ? (
+            <>
+              Un espace pour
+              <br />
+              <em>votre organisation.</em>
+            </>
+          ) : (
+            <>
+              Le premier compte.
+              <br />
+              <em>Le vôtre.</em>
+            </>
+          )}
+        </h1>
+        <p className="auth-intro">
+          {step === 0
+            ? "Vous créez l’espace de votre institution. À l’étape suivante, vous configurerez son premier compte administrateur."
+            : "Vous serez l’administrateur de cet espace. Utilisez votre adresse professionnelle."}
+        </p>
+        {step === 1 && (
+          <div className="registration-org-summary">
+            <span>
+              <strong>{values.org_sigle}</strong>
+              {values.org_nom}
             </span>
-          </div>
-        </div>
-
-        <div className="text-center mb-8">
-          <h2 className="text-xl font-bold text-neutral-900 dark:text-white">
-            Inscrire votre organisation
-          </h2>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1.5 max-w-md mx-auto">
-            Créez un espace souverain dédié pour votre ministère, direction générale ou structure publique.
-          </p>
-        </div>
-
-        {error && (
-          <div className="mb-6 p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl text-xs text-red-600 dark:text-red-400 flex items-center gap-2.5">
-            <Lock className="w-4 h-4 shrink-0 text-red-500" />
-            <span>{error}</span>
+            <button type="button" onClick={() => moveTo(0)} disabled={loading}>
+              Modifier
+            </button>
           </div>
         )}
-
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Section 1: Organisation & Structure */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 border-b border-neutral-100 dark:border-neutral-800 pb-2">
-              <Building className="w-4 h-4" />
-              <span>1. Organisation & Structure Principale</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Nom officiel de l'organisation *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={orgNom}
-                  onChange={e => setOrgNom(e.target.value)}
-                  placeholder="ex: Ministère des Finances"
-                  className="w-full px-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Sigle *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={orgSigle}
-                  onChange={e => setOrgSigle(e.target.value)}
-                  placeholder="ex: MINEFID"
-                  className="w-full px-3 py-2 text-xs uppercase border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Secteur / Domaine
-                </label>
-                <input
-                  type="text"
-                  value={orgSecteur}
-                  onChange={e => setOrgSecteur(e.target.value)}
-                  placeholder="ex: Finances Publiques"
-                  className="w-full px-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Structure / Direction
-                </label>
-                <input
-                  type="text"
-                  value={structureNom}
-                  onChange={e => setStructureNom(e.target.value)}
-                  placeholder="ex: Cabinet du Ministre"
-                  className="w-full px-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Sigle Structure
-                </label>
-                <input
-                  type="text"
-                  value={structureSigle}
-                  onChange={e => setStructureSigle(e.target.value)}
-                  placeholder="ex: CAB"
-                  className="w-full px-3 py-2 text-xs uppercase border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            </div>
+        {error && (
+          <div className="auth-error" role="alert" tabIndex={-1} ref={errorRef}>
+            {error}
           </div>
-
-          {/* Section 2: Administrateur */}
-          <div className="space-y-4 pt-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 border-b border-neutral-100 dark:border-neutral-800 pb-2">
-              <User className="w-4 h-4" />
-              <span>2. Administrateur Référent (Directeur de Cabinet / Secrétariat)</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Prénom *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={prenom}
-                  onChange={e => setPrenom(e.target.value)}
-                  placeholder="ex: Aminata"
-                  className="w-full px-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Nom de famille *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={nom}
-                  onChange={e => setNom(e.target.value)}
-                  placeholder="ex: Traore"
-                  className="w-full px-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                Adresse email professionnelle *
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder="prenom.nom@finances.gouv.bf"
-                  className="w-full pl-9 pr-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Mot de passe (min. 12 car.) *
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-9 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        )}
+        <form noValidate onSubmit={handleSubmit} aria-busy={loading}>
+          {step === 0 ? (
+            <>
+              <FormField
+                id="register-org_nom"
+                label="Nom officiel de l’organisation"
+                name="organization"
+                autoComplete="organization"
+                required
+                value={values.org_nom}
+                onChange={change("org_nom")}
+                error={errors.org_nom}
+                placeholder="Nom de votre institution"
+              />
+              <FormField
+                id="register-org_sigle"
+                label="Sigle de l’organisation"
+                name="org_sigle"
+                autoComplete="off"
+                required
+                value={values.org_sigle}
+                onChange={change("org_sigle")}
+                error={errors.org_sigle}
+                placeholder="Ex. : SG"
+              />
+              <button
+                type="button"
+                className="optional-toggle"
+                aria-expanded={optionalOpen}
+                aria-controls="optional-organization"
+                onClick={() => setOptionalOpen((value) => !value)}
+              >
+                Préciser le secteur ou la direction
+                <span>
+                  Facultatif
+                  <ChevronDown size={15} />
+                </span>
+              </button>
+              {optionalOpen && (
+                <div id="optional-organization" className="optional-fields">
+                  <FormField
+                    id="register-org_secteur"
+                    label="Secteur ou domaine"
+                    value={values.org_secteur}
+                    onChange={change("org_secteur")}
                   />
+                  <FormField
+                    id="register-structure_nom"
+                    label="Structure ou direction"
+                    value={values.structure_nom}
+                    onChange={change("structure_nom")}
+                  />
+                  <FormField
+                    id="register-structure_sigle"
+                    label="Sigle de la structure"
+                    value={values.structure_sigle}
+                    onChange={change("structure_sigle")}
+                  />
+                </div>
+              )}
+              <button
+                type="submit"
+                className="public-button primary auth-submit"
+              >
+                Continuer vers mon compte
+                <ArrowRight size={18} />
+              </button>
+              <p className="field-hint registration-submit-hint">
+                Aucun espace n’est créé à cette étape.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="auth-field-row">
+                <FormField
+                  id="register-prenom"
+                  label="Prénom"
+                  name="given-name"
+                  autoComplete="given-name"
+                  required
+                  value={values.prenom}
+                  onChange={change("prenom")}
+                  error={errors.prenom}
+                />
+                <FormField
+                  id="register-nom"
+                  label="Nom"
+                  name="family-name"
+                  autoComplete="family-name"
+                  required
+                  value={values.nom}
+                  onChange={change("nom")}
+                  error={errors.nom}
+                />
+              </div>
+              <FormField
+                id="register-email"
+                label="Adresse email professionnelle"
+                type="email"
+                name="email"
+                autoComplete="email"
+                required
+                value={values.email}
+                onChange={change("email")}
+                error={errors.email}
+                placeholder="vous@votre-organisation.bf"
+              />
+              <FormField
+                id="register-password"
+                label="Mot de passe"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="new-password"
+                required
+                value={values.password}
+                onChange={change("password")}
+                error={errors.password}
+                hint="Au moins 12 caractères. Vous pouvez utiliser une phrase."
+                endAction={
                   <button
                     type="button"
-                    onClick={() => setShowPassword(v => !v)}
-                    className="absolute right-2.5 top-2.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
-                    aria-label={showPassword ? 'Masquer' : 'Afficher'}
+                    className="password-toggle"
+                    aria-label={
+                      showPassword
+                        ? "Masquer les mots de passe"
+                        : "Afficher les mots de passe"
+                    }
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((value) => !value)}
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                   </button>
-                </div>
+                }
+              />
+              <FormField
+                id="register-confirmPassword"
+                label="Confirmer le mot de passe"
+                type={showPassword ? "text" : "password"}
+                name="confirm-password"
+                autoComplete="new-password"
+                required
+                value={values.confirmPassword}
+                onChange={change("confirmPassword")}
+                error={errors.confirmPassword}
+              />
+              <div className="registration-final-actions">
+                <button
+                  type="button"
+                  className="registration-back"
+                  onClick={() => moveTo(0)}
+                  disabled={loading}
+                >
+                  <ArrowLeft size={17} />
+                  Retour
+                </button>
+                <button
+                  type="submit"
+                  className="public-button primary auth-submit"
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <>
+                      <LoaderCircle size={17} className="public-spinner" />
+                      Création en cours…
+                    </>
+                  ) : (
+                    <>
+                      Créer l’espace
+                      <ArrowRight size={17} />
+                    </>
+                  )}
+                </button>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                  Confirmer le mot de passe *
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium text-xs rounded-xl shadow-md shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer mt-4"
+              <p className="field-hint registration-submit-hint">
+                Vous accéderez à votre espace après sa création.
+              </p>
+            </>
+          )}
+          <div
+            className="form-validation-announcement"
+            role="status"
+            aria-live="polite"
           >
-            {loading ? (
-              <span>Création de l'espace organisationnel...</span>
-            ) : (
-              <>
-                <span>Créer l'espace et se connecter</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
+            {Object.values(errors).some(Boolean)
+              ? "Vérifiez les champs indiqués. Le premier champ à corriger a été sélectionné."
+              : ""}
+          </div>
         </form>
-
-        <div className="mt-6 pt-6 border-t border-neutral-200 dark:border-neutral-800 text-center">
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            Votre organisation est déjà enregistrée ?{' '}
-            <button
-              type="button"
-              onClick={onNavigateToLogin}
-              className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline cursor-pointer"
-            >
-              Se connecter
-            </button>
-          </p>
-        </div>
-
-        <div className="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-neutral-400">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Création d'un tenant PostgreSQL RLS isolé avec chiffrement des sessions</span>
+        <div className="auth-switch">
+          <span>Votre organisation dispose déjà d’un espace ?</span>
+          <button type="button" onClick={onNavigateToLogin}>
+            Se connecter
+            <ArrowRight size={16} />
+          </button>
         </div>
       </div>
-    </div>
+    </AuthLayout>
   );
 };
-

@@ -1,0 +1,66 @@
+{
+  "date": "2026-10-20",
+  "url": "http://127.0.0.1:3000/",
+  "scope": ["landing", "login", "register"],
+  "status": "audit_complete_improvements_planned",
+  "productCodeChanged": false,
+  "designScore": "C",
+  "visualDistinctivenessScore": "D",
+  "scoreMethod": "Qualitative reviewer judgment; not a conversion metric, AI-origin detector, or completed accessibility certification.",
+  "viewports": {
+    "landingLight": [[1440, 1000], [768, 1024], [375, 812], [320, 780]],
+    "loginLight": [[1440, 1000], [375, 812]],
+    "registerLight": [[1440, 1000], [375, 812]],
+    "darkScreens": {"landing": [1440, 1000], "login": [1440, 1000], "register": [1440, 1000]}
+  },
+  "observed": {
+    "landingImages": 0,
+    "missingAnchorTarget": "architecture",
+    "landing320RegistrationButton": {"left": 249.375, "right": 372.265625, "viewportWidth": 320},
+    "loginInputCount": 2,
+    "registrationInputCount": 10,
+    "registrationRequiredInputs": 7,
+    "inputHeightPx": 34,
+    "inputFontSizePx": 12,
+    "submitButtonHeightPx": 36,
+    "passwordToggleSizePx": [16, 16],
+    "associatedLabelsPerInput": 0,
+    "registration375PageHeightBeforeErrorPx": 1265,
+    "registration375SubmitTopBeforeErrorPx": 1029,
+    "registrationMismatch": {
+      "message": "Les mots de passe ne correspondent pas.",
+      "messageTopInViewportPx": -296,
+      "scrollY": 523,
+      "activeElement": "BUTTON",
+      "alertRole": null,
+      "ariaInvalidInputs": 0,
+      "liveRegions": 0
+    },
+    "registrationShortPasswordBlocked": true,
+    "loginPasswordVisibilityToggleWorks": true,
+    "reloadFromRegisterReturnsToLanding": true,
+    "publicViewsShareUrl": true,
+    "darkColorScheme": "normal",
+    "localPerf": {"ttfbMs": 55, "loadMs": 1437, "environment": "Vite development, localhost; not production Core Web Vitals"}
+  },
+  "limitations": [
+    "Backend not started; initial /api/auth/me returned 502 through the development proxy.",
+    "No account created or valid authentication submitted.",
+    "No production performance, exhaustive contrast measurement, or screen-reader session.",
+    "Additional external Codex review rejected by automatic approval review; no cross-model consensus claimed."
+  ],
+  "findings": [
+    {"id": "F01", "impact": "high", "title": "Technical copy obscures institutional work"},
+    {"id": "F02", "impact": "high", "title": "Generic composition without product imagery"},
+    {"id": "F03", "impact": "high", "title": "Absolute security claims and HttpOnly encryption confusion"},
+    {"id": "F04", "impact": "medium", "title": "Missing anchor and visible specification syntax"},
+    {"id": "F05", "impact": "high", "title": "Commitment before discovery and missing contact context"},
+    {"id": "F06", "impact": "medium", "title": "Small body and form typography"},
+    {"id": "F07", "impact": "high", "title": "Registration CTA clipped at 320px"},
+    {"id": "F08", "impact": "high", "title": "Form labels not programmatically associated"},
+    {"id": "F09", "impact": "medium", "title": "Small form controls and touch targets"},
+    {"id": "F10", "impact": "high", "title": "Registration errors offscreen and unannounced"},
+    {"id": "F11", "impact": "medium", "title": "Organization creation intent and form effort unclear"},
+    {"id": "F12", "impact": "medium", "title": "Public view state lost on reload and access help absent"}
+  ]
+}
