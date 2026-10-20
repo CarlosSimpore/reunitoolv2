@@ -2922,3 +2922,82 @@
     transform: rotate(1deg);
   }
 }
+
+/* Hero: switch between the written decision and its source. */
+.public-site .hero-dossier-switch {
+  position: absolute;
+  z-index: 3;
+  top: 53px;
+  left: 58px;
+  display: flex;
+  gap: 4px;
+  background: var(--pub-paper);
+  padding: 4px;
+  border: 1px solid var(--pub-line);
+  border-radius: 4px;
+  transform: rotate(-3deg);
+}
+.public-site .hero-dossier-switch button {
+  font:
+    500 11px "Public Sans",
+    sans-serif;
+  border: 0;
+  background: transparent;
+  color: var(--pub-muted);
+  padding: 8px 11px;
+  cursor: pointer;
+  border-radius: 2px;
+  min-height: 36px;
+}
+.public-site .hero-dossier-switch button[aria-pressed="true"] {
+  background: var(--pub-ink);
+  color: var(--pub-paper);
+}
+.public-site .hero-paper-excerpt {
+  min-height: 146px;
+}
+.public-site .hero-paper-excerpt blockquote {
+  font:
+    italic 21px/1.45 "Instrument Serif",
+    serif;
+  color: var(--pub-ink);
+  margin: 12px 0 18px;
+}
+.public-site .paper-source-reference {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--pub-line);
+  padding: 11px 0;
+  color: var(--pub-muted);
+  font-size: 9px;
+}
+.public-site a.hero-action-slip {
+  color: #f7f6f0;
+  text-decoration: none;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+.public-site a.hero-action-slip:hover {
+  transform: translateY(-4px) rotate(1deg);
+  box-shadow: 0 14px 28px #173c321a;
+}
+@media (max-width: 600px) {
+  .public-site .hero-dossier-switch {
+    top: 46px;
+    left: 32px;
+  }
+  .public-site .hero-dossier-switch button {
+    font-size: 10px;
+    padding: 7px 8px;
+  }
+  .public-site .hero-paper-excerpt blockquote {
+    font-size: 19px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-site a.hero-action-slip {
+    transition: none;
+  }
+}

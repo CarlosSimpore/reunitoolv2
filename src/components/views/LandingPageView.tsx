@@ -42,6 +42,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   onNavigateToRegister,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [heroView, setHeroView] = useState<"decision" | "source">("decision");
   return (
     <div className="public-site landing-page">
       <a className="public-skip" href="#contenu">
@@ -168,6 +169,22 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <span>DE LA SÉANCE AU SUIVI</span>
               <span>N° 024</span>
             </div>
+            <div className="hero-dossier-switch" aria-label="Aperçu du dossier">
+              <button
+                type="button"
+                aria-pressed={heroView === "decision"}
+                onClick={() => setHeroView("decision")}
+              >
+                La décision
+              </button>
+              <button
+                type="button"
+                aria-pressed={heroView === "source"}
+                onClick={() => setHeroView("source")}
+              >
+                L’échange source
+              </button>
+            </div>
             <div className="hero-paper">
               <div className="paper-topline">
                 <span>REUNItool / DOCUMENT DE TRAVAIL</span>
@@ -184,15 +201,31 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <span>SECRÉTARIAT GÉNÉRAL</span>
               </div>
               <div className="paper-rule" />
-              <span className="paper-section">01 / DÉCISION</span>
-              <p>
-                Transmettre la note de cadrage aux directions avant le{" "}
-                <mark>28 octobre.</mark>
-              </p>
-              <div className="paper-lines" aria-hidden="true">
-                <i />
-                <i />
-                <i />
+              <div className="hero-paper-excerpt" aria-live="polite">
+                <span className="paper-section">
+                  {heroView === "decision"
+                    ? "01 / DÉCISION RETENUE"
+                    : "08:24 / PRÉSIDENCE"}
+                </span>
+                {heroView === "decision" ? (
+                  <p>
+                    Transmettre la note de cadrage aux directions avant le{" "}
+                    <mark>28 octobre.</mark>
+                  </p>
+                ) : (
+                  <blockquote>
+                    « Retenons le 28 octobre pour remettre la note. Le
+                    secrétariat coordonne les contributions. »
+                  </blockquote>
+                )}
+                <div className="paper-source-reference">
+                  <span>
+                    {heroView === "decision"
+                      ? "Reliée à l’échange de 08:24"
+                      : "Extrait fictif de la transcription"}
+                  </span>
+                  <span>024 / 01</span>
+                </div>
               </div>
               <div className="paper-signoff">
                 <span className="paper-check">
@@ -204,7 +237,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 COMPTE RENDU DE SÉANCE<span>01</span>
               </div>
             </div>
-            <div className="hero-action-slip">
+            <a
+              href="#demonstration"
+              className="hero-action-slip"
+              aria-label="Explorer le suivi de la note de cadrage"
+            >
               <span className="slip-line" />
               <div>
                 <span className="slip-label">UNE DÉCISION, UNE SUITE</span>
@@ -215,7 +252,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 </span>
               </div>
               <ArrowRight size={18} />
-            </div>
+            </a>
             <div className="hero-art-caption">
               <span className="caption-dot" />
               Exemple illustratif · données fictives
@@ -256,8 +293,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </h2>
             </div>
             <p>
-              Suivez une décision dans un exemple interactif : retrouvez
-              l’échange, relisez le document et passez au suivi.
+              Retrouvez l’échange, amendez le compte rendu, validez une version
+              puis attribuez les actions. Le dossier répond à vos choix.
             </p>
           </div>
           <SessionDemo />
