@@ -27,6 +27,9 @@ L'application REUNItool comprend deux catégories de données à protéger :
 
 ### Sauvegarde Automatisée Quotidienne / Horaire
 
+> [!WARNING]
+> **Privilèges RLS obligatoires :** La sauvegarde doit être impérativement exécutée avec `DATABASE_ADMIN_URL` (utilisateur administrateur bénéficiant du privilège `BYPASSRLS`). Si `pg_dump` est exécuté avec `DATABASE_URL` (`reunitool_app`), l'isolation multi-tenant s'appliquera et le dump ne contiendra aucune donnée métier !
+
 La sauvegarde est effectuée via `pg_dump` avec le format personnalisé compressé (`custom format`) et chiffrée à l'aide d'une clé GPG institutionnelle :
 
 ```bash
@@ -40,13 +43,13 @@ BACKUP_FILE="${BACKUP_DIR}/reunitool_db_${BACKUP_DATE}.dump"
 
 mkdir -p "${BACKUP_DIR}"
 
-# Export complet cohérent
+# Export complet cohérent (Administrateur avec privilège BYPASSRLS)
 pg_dump \
   --format=custom \
   --compress=9 \
   --no-owner \
   --no-privileges \
-  --dbname="${DATABASE_URL}" \
+  --dbname="${DATABASE_ADMIN_URL}" \
   --file="${BACKUP_FILE}"
 
 # Chiffrement asynchrone (clé publique d'exploitation)
@@ -137,3 +140,13 @@ systemctl start reunitool-backend
 ## 7. Exercice Annuel de Rétablissement
 
 Conformément aux exigences de sécurité des systèmes d'information étatiques, un exercice de restauration à blanc doit être conduit au moins une fois par an sur un environnement isolé pour valider l'intégrité des archives et le respect du RTO.
+
+## Compatibilité avec les rôles de production
+
+`DATABASE_URL` désigne désormais le rôle applicatif sans privilèges de migration. Pour un export complet incluant les données protégées par FORCE RLS, utiliser un compte d'exploitation autorisé (`DATABASE_ADMIN_URL`), conservé hors du conteneur applicatif. Ne pas accorder BYPASSRLS au rôle applicatif pour faciliter les sauvegardes.
+
+Les exemples historiques ci-dessus décrivent un hébergement systemd ; avec la pile fournie, arrêter/redémarrer le service `app` via `docker compose -f docker-compose.prod.yml --env-file .env.production stop app` et `up -d app`. Restaurer dans une base distincte et vide, vérifier le dump et les objets associés, puis appliquer les migrations avec le service `migrate` avant de basculer les URL. Une restauration ne doit pas être exécutée sur la base active par défaut.
+
+Après une restauration `--no-privileges`, rejouer le job de migration même si aucune nouvelle migration n'est appliquée : il rétablit les droits du rôle `reunitool_app`. Les fonctions d'identification SECURITY DEFINER doivent appartenir à l'administrateur de migration, jamais au rôle applicatif. Vérifier ensuite la connexion, les deux tenants et la confidentialité avec le rôle applicatif.
+
+Les objectifs RPO/RTO indiqués sont des cibles d'exploitation, pas des garanties implémentées. Un dump quotidien ne satisfait pas un RPO inférieur à une heure. Le versioning, la réplication et un exercice de restauration doivent être configurés puis mesurés par l'exploitant. Le script de rétention historique doit être audité et exercé séparément avant programmation en production.

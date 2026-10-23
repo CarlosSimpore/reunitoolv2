@@ -178,5 +178,11 @@ Vérifications couvertes :
 
 ## 6. Documentation Complémentaire
 
+- [Architecture Globale & Onboarding](docs/codebase-overview.md) : vision système, cartographie des modules et cycle de vie d'une séance.
+- [Spécification des API](docs/api-documentation.md) : référentiel des routes, protocoles d'authentification et formats de requêtes/réponses.
+- [Rôles et Habilitations (RBAC)](docs/roles-and-capabilities.md) : matrice formelle des 6 rôles institutionnels et capacités associées.
 - [Guide d'intégration n8n v2.5](docs/n8n-v2.5-integration.md) : contrats d'API, extraction FFmpeg et exemples de charges utiles.
+- [Guide de Déploiement](docs/deployment-guide.md) : exploitation, configuration sécurisée Docker Compose et proxy inverse Caddy.
+- [Plan de Sauvegarde & PRA](docs/backup-and-recovery.md) : procédures de sauvegarde chiffrée PostgreSQL et stockage d'objets S3.
+- [Instructions Agents IA](AGENTS.md) : conventions, politiques RLS et garde-fous pour les assistants de développement.
 - [Migrations & Schéma SQL](db/migrations/) : DDL complet et politiques PostgreSQL Row Level Security.
