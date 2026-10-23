@@ -1,92 +1,46 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { Pool } from 'pg';
 import dotenv from 'dotenv';
+import { pathToFileURL } from 'node:url';
+import { runMigrations as applyMigrations } from '../server/db/pool';
 
 dotenv.config();
 
+/** Used by both the deployment job and CLI; the app never receives admin credentials. */
 export async function runMigrations(databaseUrl?: string): Promise<{ applied: string[]; skipped: string[] }> {
-  const dbUrl = databaseUrl || process.env.DATABASE_URL;
-
+  const production = process.env.NODE_ENV === 'production';
+  const dbUrl = databaseUrl || (production ? process.env.DATABASE_ADMIN_URL : process.env.DATABASE_URL);
   if (!dbUrl) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('[Migration Failure] DATABASE_URL is missing in production environment');
-    }
-    console.log('[Migration Info] DATABASE_URL not set; skipping PostgreSQL migrations in local development mode.');
+    if (production) throw new Error('DATABASE_ADMIN_URL is required for the production migration job');
+    console.log('[Migration] DATABASE_URL not set; local migrations skipped.');
     return { applied: [], skipped: [] };
   }
-
-  const pool = new Pool({ connectionString: dbUrl });
-  const client = await pool.connect();
-
+  const pool = new Pool({ connectionString: dbUrl, connectionTimeoutMillis: 10000 });
   try {
-    // 1. Ensure migrations tracking table exists
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        name VARCHAR(255) PRIMARY KEY,
-        executed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      );
-    `);
-
-    // 2. Read existing migrations
-    const res = await client.query(`SELECT name FROM schema_migrations;`);
-    const appliedSet = new Set<string>(res.rows.map(r => r.name));
-
-    // 3. Find migration files
-    const migrationsDir = path.resolve(process.cwd(), 'db/migrations');
-    if (!fs.existsSync(migrationsDir)) {
-      throw new Error(`Migrations directory not found: ${migrationsDir}`);
-    }
-
-    const files = fs
-      .readdirSync(migrationsDir)
-      .filter(f => f.endsWith('.sql'))
-      .sort();
-
-    const applied: string[] = [];
-    const skipped: string[] = [];
-
-    for (const file of files) {
-      if (appliedSet.has(file)) {
-        skipped.push(file);
-        continue;
+    const client = await pool.connect();
+    try {
+      if (production) {
+        const admin = await client.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
+        if (!admin.rows[0]?.rolsuper) throw new Error('Migration administrator must own the SECURITY DEFINER identity functions and bypass FORCE RLS; use the separate database administrator');
       }
-
-      const filePath = path.join(migrationsDir, file);
-      const sql = fs.readFileSync(filePath, 'utf-8');
-
-      console.log(`[Migration] Applying ${file}...`);
-      await client.query('BEGIN');
-      try {
-        await client.query(sql);
-        await client.query(`INSERT INTO schema_migrations (name) VALUES ($1);`, [file]);
-        await client.query('COMMIT');
-        applied.push(file);
-        console.log(`[Migration] Applied ${file} successfully.`);
-      } catch (err) {
-        await client.query('ROLLBACK');
-        console.error(`[Migration Error] Failed to apply ${file}:`, err);
-        throw err;
+      const result = await applyMigrations(client);
+      const appRole = process.env.DATABASE_APP_USER || (production ? 'reunitool_app' : undefined);
+      if (appRole) {
+        if (!/^[a-z_][a-z0-9_]{0,62}$/.test(appRole)) throw new Error('Invalid DATABASE_APP_USER');
+        const role = `"${appRole}"`;
+        // Provision grants on every deployment, including newly migrated tables.
+        await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+        await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+        await client.query(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
+        await client.query(`REVOKE ALL ON schema_migrations FROM ${role}`);
+        await client.query(`GRANT SELECT ON schema_migrations TO ${role}`);
+        await client.query(`GRANT EXECUTE ON FUNCTION auth_user_by_email(TEXT), auth_user_by_id(UUID), auth_user_for_session(TEXT), callback_meeting_context(TEXT) TO ${role}`);
       }
-    }
-
-    console.log(`[Migration Complete] ${applied.length} applied, ${skipped.length} already up-to-date.`);
-    return { applied, skipped };
-  } finally {
-    client.release();
-    await pool.end();
-  }
+      console.log(`[Migration] ${result.applied.length} applied, ${result.skipped.length} already applied.`);
+      return result;
+    } finally { client.release(); }
+  } finally { await pool.end(); }
 }
 
-// Direct execution CLI entrypoint
-if (import.meta.url === `file://${process.argv[1]}`) {
-  runMigrations()
-    .then(() => {
-      process.exit(0);
-    })
-    .catch(err => {
-      console.error('[Migration Fatal]', err);
-      process.exit(1);
-    });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runMigrations().catch(err => { console.error('[Migration Failure]', err.message); process.exitCode = 1; });
 }
-

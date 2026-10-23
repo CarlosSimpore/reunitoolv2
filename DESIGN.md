@@ -37,3 +37,9 @@ Apparition sobre du dossier, changement d’étape court et retour visuel des ac
 ## Limites éditoriales
 
 L’hébergement, les prestataires, la conservation, l’identité juridique et le contact doivent correspondre au déploiement réel. Cette première version n’invente pas les informations manquantes. Le rôle de l’IA dans la préparation du projet de compte rendu reste indiqué ; la relecture et la validation sont humaines.
+
+## Espace connecté
+
+`workspace.css` reprend les mêmes tokens au sein de `.public-site.workspace-shell`. Navigation latérale de 252 px sur ordinateur, tiroir sous 900 px et barre d’outils compacte sur téléphone. Les titres structurants gardent Instrument Serif ; tableaux, formulaires et métadonnées utilisent Public Sans. Les contenus longs du dossier passent avant les outils, qui occupent une ligne distincte. Les couleurs d’erreur et de confidentialité gardent leur sens.
+
+Les changements métier exigent une réponse serveur acceptée avant tout message de réussite. Une liste n’est pas un dossier complet : le détail doit être chargé, avec un état d’attente, d’erreur et une possibilité de réessayer. Les versions et statuts proviennent du serveur. La simulation publique est isolée dans un reducer testable et n’appelle aucune API métier.

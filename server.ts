@@ -3,6 +3,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 import argon2 from 'argon2';
 import * as cookie from 'cookie';
 import { loadConfig, validateProductionConfig } from './server/config';
@@ -26,19 +27,22 @@ import {
   type UserRole,
   type Capability,
   can,
-  ROLE_CAPABILITIES
+  ROLE_CAPABILITIES,
+  OfficialReportLockedError
 } from './server/db';
 import type { Meeting } from './src/types/meeting';
 
 const config = loadConfig();
 const app = express();
+// Caddy is the single trusted hop; the app port is internal in production Compose.
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
 const tokenStore = new TokenStore(config.dataDir);
 const storageProvider = createStorageProvider(config);
 
-// Initialize database repository (PostgreSQL RLS with fallback)
-initDatabaseRepository().catch(err => {
-  console.warn('[REUNItool Database] Init warning:', err);
-});
+// Tests may mount app directly; normal startup awaits database readiness before listening.
+if (process.env.NODE_ENV === 'test') {
+  void initDatabaseRepository().catch(err => console.warn('[REUNItool Database] Init failed:', err));
+}
 
 const tmpUploadDir = path.join(config.dataDir, 'tmp');
 const uploadsDir = path.join(config.dataDir, 'uploads');
@@ -174,7 +178,14 @@ declare global {
  *  2. Stateful HttpOnly session cookie (reunitool_session)
  * NEVER trusts spoofed tenant headers from the client.
  */
-async function authenticate(req: express.Request, res: express.Response, next: express.NextFunction) {
+function authenticate(req: express.Request, res: express.Response, next: express.NextFunction) {
+  void resolveAuthentication(req, res, next).catch(err => {
+    console.error('[REUNItool Authentication Service Failure]', err);
+    if (!res.headersSent) res.status(503).json({ error: 'Service temporairement indisponible' });
+  });
+}
+
+async function resolveAuthentication(req: express.Request, res: express.Response, next: express.NextFunction) {
   // 1. Chrome extension token header
   const tokenHeader = req.headers['x-reunitool-token'] as string | undefined;
   if (tokenHeader) {
@@ -301,9 +312,10 @@ const uploadAttachment = multer({
  */
 app.get('/api/health', async (_req, res) => {
   const dbHealthy = await checkDatabaseHealth();
-  return res.json({
-    server: 'ok',
-    database: dbHealthy ? 'ok' : 'fallback',
+  const unavailable = process.env.NODE_ENV === 'production' && !dbHealthy;
+  return res.status(unavailable ? 503 : 200).json({
+    server: unavailable ? 'unavailable' : 'ok',
+    database: dbHealthy ? 'ok' : unavailable ? 'unavailable' : 'fallback',
     n8n_configured: Boolean(config.n8nWebhookUrl),
     callback_secret_configured: Boolean(config.n8nCallbackSecret)
   });
@@ -1400,10 +1412,10 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
           {
             session_id: reunion.id,
             meeting_id: req.body.meeting_id || reunion.id,
-            organisation_nom: 'Ministère de la Santé',
+            organisation_nom: (await repo.getOrganisation(tenantContext.orgId))?.nom || '',
             titre_reunion: title,
             title,
-            date_reunion: reunion.date_reunion,
+            date_reunion: new Date(reunion.date_reunion).toISOString(),
             is_confidentiel: String(reunion.is_confidentiel),
             participants: JSON.stringify(participants),
             platform,
@@ -1457,6 +1469,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
  * Triggers n8n processing for an existing meeting, verifying audio existence and collecting files.
  */
 app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create'), async (req, res) => {
+  let processingDir: string | undefined;
   try {
     const repo = getMeetingRepository();
     const details = await repo.getReunion(req.tenantContext, req.params.id);
@@ -1464,7 +1477,11 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
       return res.status(404).json({ error: 'Réunion introuvable' });
     }
 
-    const { reunion, files, template } = details;
+    const { reunion, compte_rendu, files, template } = details;
+    if (reunion.statut === 'VALIDE' || compte_rendu?.date_validation) {
+      const error = new OfficialReportLockedError();
+      return res.status(409).json({ error: error.message, code: error.code });
+    }
     const audioAttachment = files.find(f => f.type_fichier === 'audio_source' || f.type_fichier === 'audio');
 
     // Strict validation: audio is required to launch AI processing
@@ -1475,39 +1492,29 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
     }
 
     if (config.n8nWebhookUrl) {
-      let forwardMediaFile: ForwardFile | undefined;
-      if (audioAttachment.storage_url) {
-        const localPath = path.join(config.dataDir, audioAttachment.storage_url.replace(/^\/+/, ''));
-        if (fs.existsSync(localPath)) {
-          forwardMediaFile = {
-            path: localPath,
-            mimeType: audioAttachment.mime_type || 'audio/webm',
-            filename: audioAttachment.nom_fichier
-          };
-        }
+      processingDir = await fs.promises.mkdtemp(path.join(tmpUploadDir, 'processing-'));
+      const materialize = async (file: typeof audioAttachment): Promise<ForwardFile> => {
+        const stream = await storageProvider.getStream(file.storage_key || file.storage_url);
+        if (!stream) throw new HttpError(404, 'STORAGE_FILE_NOT_FOUND', `Contenu du fichier introuvable: ${file.nom_fichier}`);
+        const localPath = path.join(processingDir!, crypto.randomUUID());
+        await pipeline(stream, fs.createWriteStream(localPath));
+        return { path: localPath, mimeType: file.mime_type || 'application/octet-stream', filename: file.nom_fichier };
+      };
+      const forwardMediaFile = await materialize(audioAttachment);
+      const eligiblePhotos: ForwardFile[] = [];
+      for (const file of files.filter(f => f.type_fichier === 'photo_note' && f.inclure_ia !== false)) {
+        eligiblePhotos.push(await materialize(file));
       }
-
-      // Only forward photo notes / attachments marked with inclure_ia !== false
-      const eligiblePhotos: ForwardFile[] = files
-        .filter(f => f.type_fichier === 'photo_note' && f.inclure_ia !== false)
-        .map(f => {
-          const p = path.join(config.dataDir, f.storage_url.replace(/^\/+/, ''));
-          return {
-            path: p,
-            mimeType: f.mime_type || 'image/jpeg',
-            filename: f.nom_fichier
-          };
-        })
-        .filter(f => fs.existsSync(f.path));
 
       await forwardToN8n(
         config,
         {
           session_id: reunion.id,
           meeting_id: reunion.external_meeting_id || reunion.id,
+          organisation_nom: (await repo.getOrganisation(req.tenantContext.orgId))?.nom || '',
           titre_reunion: reunion.titre,
           title: reunion.titre,
-          date_reunion: reunion.date_reunion,
+          date_reunion: new Date(reunion.date_reunion).toISOString(),
           is_confidentiel: String(reunion.is_confidentiel),
           participants: JSON.stringify(reunion.participants),
           platform: reunion.platform,
@@ -1531,6 +1538,10 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
       }).catch(() => {});
     }
 
+    if (processingDir) {
+      await fs.promises.rm(processingDir, { recursive: true, force: true });
+      processingDir = undefined;
+    }
     return res.json({
       success: true,
       session_id: reunion.id,
@@ -1538,7 +1549,9 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
       message: 'Traitement n8n initié'
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err?.message });
+    return res.status(err instanceof HttpError ? err.status : 500).json({ error: err?.message });
+  } finally {
+    if (processingDir) await fs.promises.rm(processingDir, { recursive: true, force: true });
   }
 });
 
@@ -1568,7 +1581,7 @@ const n8nCallbackHandler = async (req: express.Request, res: express.Response) =
     const repo = getMeetingRepository();
     const result = await repo.saveN8nCallbackData(session_id, req.body);
 
-    await repo.addAuditEvent({ orgId: '', userId: '', role: 'super_admin' }, {
+    await repo.addAuditEvent({ orgId: result.orgId, userId: '', role: 'super_admin' }, {
       reunion_id: result.reunionId,
       type_action: 'ai_result_received',
       description: status === 'SUCCESS' ? 'Compte rendu structuré et actions reçus de l\'IA' : 'Échec du traitement IA',
@@ -1583,6 +1596,7 @@ const n8nCallbackHandler = async (req: express.Request, res: express.Response) =
       message: 'Compte rendu et tâches Kanban enregistrés en base'
     });
   } catch (err: any) {
+    if (err instanceof OfficialReportLockedError) return res.status(409).json({ error: err.message, code: err.code });
     console.error(`[REUNItool Callback Error]`, err);
     if (err?.message?.includes('inconnu')) {
       return res.status(404).json({ error: err.message });
@@ -1680,7 +1694,7 @@ app.get('/api/meetings/:id', authenticate, requireCap('meeting.read'), async (re
         session_id: reunion.id,
         external_meeting_id: reunion.external_meeting_id || reunion.id,
         title: reunion.titre,
-        date: String(reunion.date_reunion).slice(0, 10),
+        date: new Date(reunion.date_reunion).toISOString().slice(0, 10),
         platform: reunion.platform as any,
         participants: reunion.participants,
         summary: compte_rendu?.synthese_executive || '',
@@ -1696,7 +1710,7 @@ app.get('/api/meetings/:id', authenticate, requireCap('meeting.read'), async (re
         })),
         confidential: reunion.is_confidentiel,
         status: statusMap[reunion.statut] || 'processing',
-        document_url: compte_rendu?.gdoc_url,
+        document_url: compte_rendu?.gdoc_url || compte_rendu?.docx_storage_url,
         created_at: reunion.created_at,
         source: reunion.source as any,
         capture_mode: 'audio',
@@ -1707,6 +1721,7 @@ app.get('/api/meetings/:id', authenticate, requireCap('meeting.read'), async (re
       return res.json({
         ...meeting,
         statut: reunion.statut,
+        compte_rendu_version: compte_rendu?.version,
         ordre_du_jour: reunion.ordre_du_jour,
         organizer: reunion.created_by,
         files: files || [],
@@ -1770,6 +1785,7 @@ app.patch('/api/meetings/:id/compte-rendu', authenticate, requireCap('meeting.ed
 
     return res.json({ success: true, compte_rendu: updatedCr });
   } catch (err: any) {
+    if (err instanceof OfficialReportLockedError) return res.status(409).json({ error: err.message, code: err.code });
     if (err?.message?.includes('introuvable')) {
       return res.status(404).json({ error: err.message });
     }
@@ -1962,14 +1978,24 @@ if (fs.existsSync(distPath)) {
   });
 }
 
-if (process.env.NODE_ENV !== 'test') {
+async function startServer() {
   validateProductionConfig(config);
+  await initDatabaseRepository();
   const serverPort = config.port || 3001;
   app.listen(serverPort, '0.0.0.0', () => {
     console.log(`Reunitool server running on http://0.0.0.0:${serverPort}`);
     console.log(`n8n intake: ${config.n8nWebhookUrl ? 'configured' : 'missing'}`);
     console.log(`n8n callback: ${config.n8nCallbackSecret ? 'secured with secret' : 'open'}`);
     console.log(`Database: ${config.databaseUrl ? 'PostgreSQL' : 'in-memory / local fallback'}`);
+  });
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  void startServer().catch(async err => {
+    console.error('[REUNItool Startup Failure]', err);
+    const { closeDatabasePool } = await import('./server/db/pool');
+    await closeDatabasePool();
+    process.exitCode = 1;
   });
 }
 

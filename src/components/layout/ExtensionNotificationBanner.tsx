@@ -8,6 +8,7 @@ import {
 } from '../../lib/extension-bridge';
 
 export const ExtensionNotificationBanner: React.FC = () => {
+  const isDemoMode = import.meta.env.VITE_DATA_MODE === 'demo';
   const [status, setStatus] = useState<ExtensionStatus | null>(null);
   const [isConnecting, setIsConnecting] = useState<boolean>(false);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -21,6 +22,7 @@ export const ExtensionNotificationBanner: React.FC = () => {
   };
 
   useEffect(() => {
+    if (isDemoMode) return;
     let isMounted = true;
     checkExtensionStatus().then(extStatus => {
       if (isMounted) setStatus(extStatus);
@@ -56,7 +58,7 @@ export const ExtensionNotificationBanner: React.FC = () => {
   };
 
   // If dismissed or status not yet probed or browser is not Chromium: do not display banner
-  if (isDismissed || !status || !status.isChromium) {
+  if (isDemoMode || isDismissed || !status || !status.isChromium) {
     return null;
   }
 
@@ -171,7 +173,7 @@ export const ExtensionNotificationBanner: React.FC = () => {
           </a>
         ) : (
           <span className="text-[11px] text-neutral-400 italic">
-            Web Store URL non configurée (VITE_CHROME_WEBSTORE_URL)
+            Installation disponible auprès de votre administrateur.
           </span>
         )}
 

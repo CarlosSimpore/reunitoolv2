@@ -11,6 +11,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   meetings,
   onOpenPreview
 }) => {
+  const isDemoMode = import.meta.env.VITE_DATA_MODE === 'demo';
+  const [templatesError, setTemplatesError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const [activeTab, setActiveTab] = useState<'reports' | 'templates'>('reports');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -18,36 +21,37 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
 
   useEffect(() => {
+    if (isDemoMode) return;
+    setTemplatesError(null);
     setIsLoadingTemplates(true);
     fetch('/api/templates', { credentials: 'include' })
-      .then(res => (res.ok ? res.json() : null))
+      .then(res => { if (!res.ok) throw new Error('Impossible de charger les modèles de documents.'); return res.json(); })
       .then(data => {
         if (data?.templates) setTemplates(data.templates);
       })
-      .catch(() => {})
+      .catch(error => setTemplatesError(error instanceof Error ? error.message : 'Modèles indisponibles.'))
       .finally(() => setIsLoadingTemplates(false));
-  }, []);
+  }, [isDemoMode, reload]);
 
   // Sync documents list from meetings with report or document_url
   const documents: (GeneratedDocument & { meeting: Meeting; hasSummaryOnly: boolean })[] = meetings
     .filter(m => m.document_url || m.summary || m.executive_summary || (m.decisions && m.decisions.length > 0) || m.statut === 'VALIDE')
-    .map((m, idx) => {
+    .map(m => {
       let label = 'Compte rendu standard';
       if (m.document_type === 'CASEM_SOLENNEL') label = 'CASEM / séance solennelle';
       if (m.document_type === 'RAPPORT_AMENDEMENTS') label = 'Rapport d\'amendements';
 
-      const isCompleted = m.statut === 'VALIDE' || m.status === 'completed';
+      const isCompleted = m.statut === 'VALIDE';
 
       return {
         id: `doc-${m.id}`,
         meeting_id: m.id,
-        title: `${m.title} — Relevé Officiel`,
+        title: m.title,
         type: m.document_type || 'REUNION_STANDARD',
         label,
         document_url: m.document_url || '',
         status: isCompleted ? 'ready' : 'generating',
-        created_at: m.created_at || m.date,
-        pages_count: 2 + (idx % 4),
+        created_at: m.date,
         meeting: m,
         hasSummaryOnly: !m.document_url
       };
@@ -82,10 +86,10 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            Documents & Actes Administratifs
+            Les documents de vos séances.
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Relevés de décisions, comptes rendus officiels et gabarits ministériels.
+            Retrouvez vos projets de comptes rendus, leurs versions validées et vos modèles de documents.
           </p>
         </div>
 
@@ -129,7 +133,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
         {activeTab === 'reports' && (
           <select
-            value={typeFilter}
+            aria-label="Filtrer les documents par type" value={typeFilter}
             onChange={e => setTypeFilter(e.target.value)}
             className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
           >
@@ -141,11 +145,12 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         )}
       </div>
 
+      {isDemoMode && <p className="workspace-notice">Documents fictifs · Aucun compte rendu réel n’est généré dans cet espace.</p>}
       {activeTab === 'reports' ? (
         /* Documents Grid / Cards */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredDocs.length === 0 ? (
-            <div className="col-span-2 py-12 text-center text-xs text-neutral-400 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl">
+            <div className="md:col-span-2 py-12 text-center text-xs text-neutral-400 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl">
               Aucun document ne correspond à vos filtres.
             </div>
           ) : (
@@ -161,7 +166,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                         {doc.label}
                       </span>
                       <span className="font-mono tabular-nums">
-                        {doc.pages_count} pages
+                        {doc.meeting.statut === 'VALIDE' ? 'Validé' : 'Projet · à relire'}
                       </span>
                     </div>
 
@@ -170,7 +175,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     </h3>
 
                     <p className="text-[11px] text-neutral-500">
-                      Date de séance : {doc.created_at ? new Date(doc.created_at).toLocaleDateString('fr-FR') : 'Date non renseignée'}
+                      Date de séance : {doc.created_at ? new Date(`${doc.created_at.slice(0, 10)}T12:00:00`).toLocaleDateString('fr-FR') : 'Date non renseignée'}
                     </p>
                   </div>
 
@@ -180,7 +185,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       className="px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition-colors flex items-center gap-1.5"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Aperçu officiel</span>
+                      <span>Lire le compte rendu</span>
                     </button>
 
                     {doc.document_url ? (
@@ -195,7 +200,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       </a>
                     ) : (
                       <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
-                        Relevé interne certifié
+                        Consultable dans REUNItool
                       </span>
                     )}
                   </div>
@@ -207,9 +212,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       ) : (
         /* Templates List */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredTemplates.length === 0 ? (
-            <div className="col-span-2 py-12 text-center text-xs text-neutral-400 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl">
-              Aucun gabarit officiel configuré pour votre organisation.
+          {isLoadingTemplates ? <p role="status" className="workspace-notice md:col-span-2">Chargement des modèles…</p> : templatesError ? <p className="workspace-error md:col-span-2" role="alert">{templatesError} <button type="button" className="workspace-text-link" onClick={() => setReload(value => value + 1)}>Réessayer</button></p> : filteredTemplates.length === 0 ? (
+            <div className="md:col-span-2 py-12 text-center text-xs text-neutral-400 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl">
+              {isDemoMode ? 'Les modèles de votre organisation seront disponibles dans votre espace connecté.' : 'Aucun modèle de document disponible pour ces critères.'}
             </div>
           ) : (
             filteredTemplates.map(tpl => (

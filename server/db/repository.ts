@@ -1,3 +1,4 @@
+import { OfficialReportLockedError } from './errors';
 // server/db/repository.ts
 import { Pool } from 'pg';
 import crypto from 'node:crypto';
@@ -63,7 +64,7 @@ export interface IMeetingRepository {
   saveN8nCallbackData(
     sessionId: string,
     payload: N8nCallbackPayload
-  ): Promise<{ success: boolean; reunionId: string }>;
+  ): Promise<{ success: boolean; reunionId: string; orgId: string }>;
 
   updateCompteRendu(
     context: TenantContext,
@@ -357,9 +358,18 @@ export class PostgresMeetingRepository implements IMeetingRepository {
                cr.raw_transcription,
                cr.gdoc_url,
                cr.docx_storage_url,
-               cr.version as cr_version
+               cr.version as cr_version,
+               COALESCE(tasks.items, '[]'::jsonb) as kanban_items
         FROM reunions r
         LEFT JOIN comptes_rendus cr ON r.id = cr.reunion_id
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object(
+            'id', k.id, 'recommendation', k.titre, 'responsible', k.responsable_nom,
+            'due_date', k.echeance, 'priority', k.priorite,
+            'status', CASE WHEN k.statut = 'TERMINE' THEN 'done' ELSE 'todo' END
+          ) ORDER BY k.ordre_affichage, k.id) as items
+          FROM taches_kanban k WHERE k.reunion_id = r.id
+        ) tasks ON TRUE
         ORDER BY r.date_reunion DESC
         LIMIT $1 OFFSET $2;
       `;
@@ -388,11 +398,11 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         }
 
         return {
-          id: row.external_meeting_id || row.id,
+          id: row.id,
           session_id: row.id,
           external_meeting_id: row.external_meeting_id || row.id,
           title: row.titre,
-          date: String(row.date_reunion).slice(0, 10),
+          date: new Date(row.date_reunion).toISOString().slice(0, 10),
           platform: row.platform as any,
           participants: Array.isArray(row.participants)
             ? row.participants
@@ -402,10 +412,14 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           summary: row.synthese_executive || '',
           transcript: row.raw_transcription || '',
           decisions,
-          recommendations: [],
+          recommendations: row.kanban_items,
+          statut: row.statut,
+          ordre_du_jour: row.ordre_du_jour,
+          document_template_id: row.document_template_id,
+          compte_rendu_version: row.cr_version,
           confidential: row.is_confidentiel,
           status: statusMap[row.statut] || 'processing',
-          document_url: row.gdoc_url,
+          document_url: row.gdoc_url || row.docx_storage_url,
           created_at: row.created_at,
           source: row.source as any,
           capture_mode: 'audio',
@@ -465,25 +479,20 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   async saveN8nCallbackData(
     sessionId: string,
     payload: N8nCallbackPayload
-  ): Promise<{ success: boolean; reunionId: string }> {
+  ): Promise<{ success: boolean; reunionId: string; orgId: string }> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
 
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        sessionId
-      );
-      const findQ = isUuid
-        ? `SELECT id, organisation_id FROM reunions WHERE id = $1::uuid OR external_meeting_id = $1::text LIMIT 1;`
-        : `SELECT id, organisation_id FROM reunions WHERE external_meeting_id = $1::text LIMIT 1;`;
-
-      const rRes = await client.query(findQ, [sessionId]);
-      if (rRes.rowCount === 0) {
-        throw new Error(`Session ID inconnu : ${sessionId}`);
-      }
-
+      // Resolve only the callback target before establishing its transaction-local tenant.
+      const rRes = await client.query('SELECT * FROM callback_meeting_context($1)', [sessionId]);
+      if (rRes.rowCount === 0) throw new Error(`Session ID inconnu : ${sessionId}`);
       const reunionId = rRes.rows[0].id;
       const orgId = rRes.rows[0].organisation_id;
+      await client.query(`SELECT set_config('app.current_org_id', $1, true), set_config('app.current_role', 'directeur_cabinet', true)`, [orgId]);
+      const target = await client.query('SELECT statut FROM reunions WHERE id = $1 FOR UPDATE', [reunionId]);
+      const existing = await client.query('SELECT date_validation FROM comptes_rendus WHERE reunion_id = $1', [reunionId]);
+      if (target.rows[0]?.statut === 'VALIDE' || existing.rows[0]?.date_validation) throw new OfficialReportLockedError();
 
       if (payload.status === 'FAILED') {
         await client.query(
@@ -491,7 +500,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
           [payload.error || 'Échec du traitement n8n', reunionId]
         );
         await client.query('COMMIT');
-        return { success: false, reunionId };
+        return { success: false, reunionId, orgId };
       }
 
       await client.query(
@@ -615,7 +624,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
       }
 
       await client.query('COMMIT');
-      return { success: true, reunionId };
+      return { success: true, reunionId, orgId };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
@@ -637,7 +646,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   ): Promise<DbCompteRendu> {
     return withTenantContext(this.pool, context, async client => {
       const rCheck = await client.query(
-        `SELECT id FROM reunions WHERE id = $1 AND organisation_id = $2;`,
+        `SELECT id, statut FROM reunions WHERE id = $1 AND organisation_id = $2 FOR UPDATE;`,
         [reunionId, context.orgId]
       );
       if (rCheck.rowCount === 0) {
@@ -648,6 +657,8 @@ export class PostgresMeetingRepository implements IMeetingRepository {
         `SELECT * FROM comptes_rendus WHERE reunion_id = $1 LIMIT 1;`,
         [reunionId]
       );
+
+      if (rCheck.rows[0].statut === 'VALIDE' || crRes.rows[0]?.date_validation) throw new OfficialReportLockedError();
 
       const decisions = updates.decisions_cles
         ? JSON.stringify(updates.decisions_cles)
@@ -801,7 +812,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   // Authentication & Users
   async findUserByEmail(email: string): Promise<DbUtilisateur | null> {
     const res = await this.pool.query(
-      `SELECT * FROM utilisateurs WHERE LOWER(email) = LOWER($1) LIMIT 1;`,
+      `SELECT * FROM auth_user_by_email($1);`,
       [email.trim()]
     );
     return res.rows[0] || null;
@@ -809,7 +820,7 @@ export class PostgresMeetingRepository implements IMeetingRepository {
 
   async getUserById(id: string): Promise<DbUtilisateur | null> {
     const res = await this.pool.query(
-      `SELECT * FROM utilisateurs WHERE id = $1 LIMIT 1;`,
+      `SELECT * FROM auth_user_by_id($1::uuid);`,
       [id]
     );
     return res.rows[0] || null;
@@ -825,23 +836,25 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     structure_id?: string | null;
   }): Promise<DbUtilisateur> {
     const id = crypto.randomUUID();
-    const res = await this.pool.query(
-      `INSERT INTO utilisateurs (
-        id, organisation_id, structure_id, nom, prenom, email, password_hash, role, actif
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
-      RETURNING *;`,
-      [
-        id,
-        params.organisation_id,
-        params.structure_id || null,
-        params.nom,
-        params.prenom,
-        params.email.toLowerCase().trim(),
-        params.password_hash,
-        params.role
-      ]
-    );
-    return res.rows[0];
+    return withTenantContext(this.pool, { orgId: params.organisation_id, userId: '', role: 'directeur_cabinet' }, async client => {
+      const res = await client.query(
+        `INSERT INTO utilisateurs (
+          id, organisation_id, structure_id, nom, prenom, email, password_hash, role, actif
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
+        RETURNING *;`,
+        [
+          id,
+          params.organisation_id,
+          params.structure_id || null,
+          params.nom,
+          params.prenom,
+          params.email.toLowerCase().trim(),
+          params.password_hash,
+          params.role
+        ]
+      );
+      return res.rows[0];
+    });
   }
 
   async listUsers(context: TenantContext): Promise<DbUtilisateur[]> {
@@ -880,55 +893,60 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   }
 
   async getSessionWithUser(tokenHash: string): Promise<{ session: DbSession; user: DbUtilisateur; org: DbOrganisation } | null> {
-    const q = `
-      SELECT s.*,
-             u.id as user_id, u.organisation_id, u.structure_id, u.nom, u.prenom, u.email, u.role, u.actif, u.created_at as user_created_at,
-             str.nom as structure_nom, str.sigle as structure_sigle,
-             o.id as org_id, o.nom as org_nom, o.sigle as org_sigle, o.secteur as org_secteur, o.quota_heures_mensuel, o.created_at as org_created_at
-      FROM sessions s
-      JOIN utilisateurs u ON s.user_id = u.id
-      JOIN organisations o ON u.organisation_id = o.id
-      LEFT JOIN structures str ON u.structure_id = str.id
-      WHERE s.token_hash = $1
-        AND s.expires_at > NOW()
-        AND u.actif IS TRUE
-      LIMIT 1;
-    `;
-    const res = await this.pool.query(q, [tokenHash]);
-    if (res.rowCount === 0) return null;
+    const identity = await this.pool.query('SELECT * FROM auth_user_for_session($1)', [tokenHash]);
+    if (!identity.rowCount) return null;
+    const user = identity.rows[0];
+    return withTenantContext(this.pool, { orgId: user.organisation_id, userId: user.id, role: user.role }, async client => {
+      const q = `
+        SELECT s.*,
+               u.id as user_id, u.organisation_id, u.structure_id, u.nom, u.prenom, u.email, u.role, u.actif, u.created_at as user_created_at,
+               str.nom as structure_nom, str.sigle as structure_sigle,
+               o.id as org_id, o.nom as org_nom, o.sigle as org_sigle, o.secteur as org_secteur, o.quota_heures_mensuel, o.created_at as org_created_at
+        FROM sessions s
+        JOIN utilisateurs u ON s.user_id = u.id
+        JOIN organisations o ON u.organisation_id = o.id
+        LEFT JOIN structures str ON u.structure_id = str.id
+        WHERE s.token_hash = $1
+          AND s.expires_at > NOW()
+          AND u.actif IS TRUE
+        LIMIT 1;
+      `;
+      const res = await client.query(q, [tokenHash]);
+      if (res.rowCount === 0) return null;
 
-    const row = res.rows[0];
-    // Update last_used_at asynchronously
-    this.pool.query(`UPDATE sessions SET last_used_at = NOW() WHERE id = $1;`, [row.id]).catch(() => {});
+      const row = res.rows[0];
+      // Update usage in the same tenant-scoped transaction
+      await client.query(`UPDATE sessions SET last_used_at = NOW() WHERE id = $1;`, [row.id]);
 
-    return {
-      session: {
-        id: row.id,
-        user_id: row.user_id,
-        token_hash: row.token_hash,
-        expires_at: row.expires_at,
-        created_at: row.created_at,
-        last_used_at: row.last_used_at
-      },
-      user: {
-        id: row.user_id,
-        organisation_id: row.organisation_id,
-        nom: row.nom,
-        prenom: row.prenom,
-        email: row.email,
-        role: row.role,
-        actif: row.actif,
-        created_at: row.user_created_at
-      },
-      org: {
-        id: row.org_id,
-        nom: row.org_nom,
-        sigle: row.org_sigle,
-        secteur: row.org_secteur,
-        quota_heures_mensuel: row.quota_heures_mensuel,
-        created_at: row.org_created_at
-      }
-    };
+      return {
+        session: {
+          id: row.id,
+          user_id: row.user_id,
+          token_hash: row.token_hash,
+          expires_at: row.expires_at,
+          created_at: row.created_at,
+          last_used_at: row.last_used_at
+        },
+        user: {
+          id: row.user_id,
+          organisation_id: row.organisation_id,
+          nom: row.nom,
+          prenom: row.prenom,
+          email: row.email,
+          role: row.role,
+          actif: row.actif,
+          created_at: row.user_created_at
+        },
+        org: {
+          id: row.org_id,
+          nom: row.org_nom,
+          sigle: row.org_sigle,
+          secteur: row.org_secteur,
+          quota_heures_mensuel: row.quota_heures_mensuel,
+          created_at: row.org_created_at
+        }
+      };
+    });
   }
 
   async deleteSession(tokenHash: string): Promise<boolean> {
@@ -942,11 +960,12 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   }
 
   async updateUserPassword(userId: string, passwordHash: string): Promise<boolean> {
-    const res = await this.pool.query(
-      `UPDATE utilisateurs SET password_hash = $1, updated_at = NOW() WHERE id = $2;`,
-      [passwordHash, userId]
-    );
-    return (res.rowCount || 0) > 0;
+    const user = await this.getUserById(userId);
+    if (!user) return false;
+    return withTenantContext(this.pool, { orgId: user.organisation_id, userId: user.id, role: 'directeur_cabinet' }, async client => {
+      const res = await client.query('UPDATE utilisateurs SET password_hash = $1, updated_at = NOW() WHERE id = $2', [passwordHash, userId]);
+      return (res.rowCount || 0) > 0;
+    });
   }
 
   async updateUserRole(context: TenantContext, userId: string, role: UserRole): Promise<boolean> {

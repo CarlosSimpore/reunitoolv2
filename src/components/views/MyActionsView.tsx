@@ -12,18 +12,28 @@ import {
   Search
 } from 'lucide-react';
 import { Meeting } from '../../types/meeting';
-import { kanbanRepository, KanbanTask } from '../../services/kanban-repository';
+import { KanbanTask } from '../../services/kanban-repository';
+import { mutateWorkspaceJson } from '../../lib/workspace-mutations';
 
 interface MyActionsViewProps {
   meetings: Meeting[];
   onSelectMeeting: (id: string) => void;
+  onMeetingChanged?: () => void;
   onToggleActionStatus: (meetingId: string, actionId: string) => void;
 }
 
 export const MyActionsView: React.FC<MyActionsViewProps> = ({
   meetings,
-  onSelectMeeting
+  onSelectMeeting,
+  onMeetingChanged,
+  onToggleActionStatus
 }) => {
+  const isDemoMode = import.meta.env.VITE_DATA_MODE === 'demo';
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [pendingTask, setPendingTask] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [search, setSearch] = useState('');
@@ -33,20 +43,20 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
   useEffect(() => {
     let isMounted = true;
     const fetchTasks = async () => {
-      const backendTasks = await kanbanRepository.list();
-      if (backendTasks && backendTasks.length > 0) {
-        const mapped: (KanbanTask & { meetingTitle?: string })[] = backendTasks.map(t => {
-          const m = meetings.find(item => item.id === t.reunion_id);
-          return {
-            ...t,
-            echeance: t.echeance ? String(t.echeance).slice(0, 10) : undefined,
-            meetingTitle: m?.title
-          };
-        });
-        if (isMounted) setTasks(mapped);
+      setIsLoading(true); setLoadError(null);
+      if (!isDemoMode) {
+        try {
+          const response = await fetch('/api/kanban', { credentials: 'include' });
+          if (!response.ok) throw new Error('Le chargement des actions a échoué. Réessayez.');
+          const data = await response.json();
+          const backendTasks: KanbanTask[] = Array.isArray(data.list) ? data.list : Array.isArray(data) ? data : [];
+          if (isMounted) setTasks(backendTasks.map(task => ({ ...task, echeance: task.echeance ? String(task.echeance).slice(0, 10) : undefined, meetingTitle: meetings.find(meeting => meeting.id === task.reunion_id)?.title })));
+        } catch (error) { if (isMounted) setLoadError(error instanceof Error ? error.message : 'Actions indisponibles.'); }
+        finally { if (isMounted) setIsLoading(false); }
         return;
       }
-
+      let demoStatuses: Record<string, string> = {};
+      try { demoStatuses = JSON.parse(localStorage.getItem('reunitool_demo_action_statuses') || '{}'); } catch { /* no saved demo */ }
       // Fallback from meetings array
       const localTasks: (KanbanTask & { meetingTitle?: string })[] = [];
       meetings.forEach(m => {
@@ -63,27 +73,38 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
             responsable_nom: r.responsible,
             echeance: r.due_date,
             priorite: prio,
-            statut: r.status === 'done' ? 'TERMINE' : 'A_FAIRE',
+            statut: r.status === 'done' ? 'TERMINE' : demoStatuses[r.id] === 'EN_COURS' ? 'EN_COURS' : 'A_FAIRE',
             meetingTitle: m.title
           });
         });
       });
-      if (isMounted) setTasks(localTasks);
+      if (isMounted) { setTasks(localTasks); setIsLoading(false); }
     };
 
     fetchTasks();
     return () => {
       isMounted = false;
     };
-  }, [meetings]);
+  }, [meetings, isDemoMode, reload]);
 
   const updateTaskStatus = async (taskId: string, newStatut: 'A_FAIRE' | 'EN_COURS' | 'TERMINE') => {
-    // Optimistic update
-    setTasks(prev =>
-      prev.map(t => (t.id === taskId ? { ...t, statut: newStatut } : t))
-    );
-
-    await kanbanRepository.updateStatus(taskId, newStatut);
+    if (pendingTask) return;
+    const task = tasks.find(item => item.id === taskId);
+    if (!task || task.statut === newStatut) return;
+    setPendingTask(taskId); setMutationError(null);
+    try {
+      if (isDemoMode) {
+        const statuses = JSON.parse(localStorage.getItem('reunitool_demo_action_statuses') || '{}');
+        statuses[taskId] = newStatut;
+        localStorage.setItem('reunitool_demo_action_statuses', JSON.stringify(statuses));
+        if ((task.statut === 'TERMINE') !== (newStatut === 'TERMINE')) await onToggleActionStatus(task.reunion_id, taskId);
+      } else {
+        await mutateWorkspaceJson(`/api/kanban/${encodeURIComponent(taskId)}`, { statut: newStatut });
+        onMeetingChanged?.();
+      }
+      setTasks(previous => previous.map(item => item.id === taskId ? { ...item, statut: newStatut } : item));
+    } catch (error) { setMutationError(error instanceof Error ? error.message : 'L’action n’a pas été modifiée.'); }
+    finally { setPendingTask(null); }
   };
 
   const isOverdue = (dateStr?: string) => {
@@ -151,10 +172,10 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-            Tableau Kanban des plans d'actions
+            Les décisions passent à l’action.
           </h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Suivi et exécution des actions issues de vos séances.
+            Responsables, échéances et avancement : gardez la suite de vos séances en vue.
           </p>
         </div>
 
@@ -186,13 +207,16 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
         </div>
       </div>
 
+      {isDemoMode && <p className="workspace-notice">Actions fictives · Les changements restent dans cette démonstration.</p>}
+      {mutationError && <p className="workspace-error" role="alert">{mutationError}</p>}
+      {pendingTask && <p role="status" className="text-sm text-neutral-500">Enregistrement de l’action…</p>}
       {/* Search & Priority Filter Bar */}
       <div className="flex flex-col sm:flex-row gap-3 p-3 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Rechercher une action par intitulé, responsable ou réunion..."
+            aria-label="Rechercher une action, un responsable ou une réunion" placeholder="Rechercher une action par intitulé, responsable ou réunion..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full h-9 pl-9 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-indigo-500"
@@ -200,7 +224,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
         </div>
 
         <select
-          value={priorityFilter}
+          aria-label="Filtrer les actions par priorité" value={priorityFilter}
           onChange={e => setPriorityFilter(e.target.value)}
           className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
         >
@@ -212,7 +236,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
         </select>
       </div>
 
-      {viewMode === 'kanban' ? (
+      {loadError ? <div className="workspace-error" role="alert">{loadError} <button type="button" className="workspace-text-link" onClick={() => setReload(value => value + 1)}>Réessayer</button></div> : isLoading ? <p role="status" className="workspace-notice">Chargement des actions…</p> : viewMode === 'kanban' ? (
         /* Interactive 3-Column Kanban Board */
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {columns.map(col => {
@@ -220,6 +244,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
             return (
               <div
                 key={col.key}
+                aria-busy={pendingTask !== null}
                 onDragOver={e => e.preventDefault()}
                 onDrop={e => {
                   e.preventDefault();
@@ -253,7 +278,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
                       return (
                         <div
                           key={task.id}
-                          draggable
+                          draggable={!pendingTask}
                           onDragStart={e => {
                             e.dataTransfer.setData('text/plain', task.id);
                           }}
@@ -312,6 +337,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
                           <div className="flex justify-between items-center pt-1 border-t border-neutral-100 dark:border-neutral-700/40">
                             {col.key !== 'A_FAIRE' ? (
                               <button
+                                disabled={pendingTask !== null}
                                 onClick={() =>
                                   updateTaskStatus(
                                     task.id,
@@ -330,6 +356,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
 
                             {col.key !== 'TERMINE' && (
                               <button
+                                disabled={pendingTask !== null}
                                 onClick={() =>
                                   updateTaskStatus(
                                     task.id,
@@ -387,6 +414,7 @@ export const MyActionsView: React.FC<MyActionsViewProps> = ({
 
                 <div className="flex items-center gap-2 shrink-0">
                   <select
+                    aria-label={`État de l’action ${task.titre}`} disabled={pendingTask !== null}
                     value={task.statut}
                     onChange={e => updateTaskStatus(task.id, e.target.value as any)}
                     className="h-8 px-2 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"

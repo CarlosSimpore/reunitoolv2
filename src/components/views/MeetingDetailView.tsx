@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { mutateWorkspaceJson } from '../../lib/workspace-mutations';
+import { meetingRepository } from '../../services/meeting-repository';
 import {
   ArrowLeft,
   Calendar,
@@ -46,6 +48,7 @@ import {
 interface MeetingDetailViewProps {
   meeting: Meeting;
   onBack: () => void;
+  onMeetingChanged?: () => void;
   onOpenGoogleDoc: () => void;
   onShare: () => void;
   onToggleActionStatus: (meetingId: string, actionId: string) => void;
@@ -83,17 +86,26 @@ function getAuditEventBadge(type: string) {
 export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   meeting,
   onBack,
+  onMeetingChanged,
   onOpenGoogleDoc,
   onShare,
   onToggleActionStatus
 }) => {
+  const isDemoMode = import.meta.env.VITE_DATA_MODE === 'demo';
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  const [mutationMessage, setMutationMessage] = useState<string | null>(null);
+  const [pendingActionId, setPendingActionId] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+
+  useEffect(() => { if (mutationError) feedbackRef.current?.scrollIntoView({ block: 'nearest' }); }, [mutationError]);
 
   // Search & Filters
   const [transcriptSearch, setTranscriptSearch] = useState('');
   const [speakerFilter, setSpeakerFilter] = useState<string>('all');
   const [copiedDecisionId, setCopiedDecisionId] = useState<string | null>(null);
-  const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(null);
+  const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(meeting.compte_rendu_version ?? null);
 
   // Attachments and Document Template State
   const [meetingFiles, setMeetingFiles] = useState<any[]>(meeting.files || []);
@@ -114,8 +126,10 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   // Compte Rendu Editor & Versions
   const [isEditingCr, setIsEditingCr] = useState(false);
   const [crSummary, setCrSummary] = useState(meeting.executive_summary || meeting.summary || '');
-  const [crVersion, setCrVersion] = useState(1);
-  const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.status === 'completed' || meeting.statut === 'VALIDE');
+  const [crVersion, setCrVersion] = useState<number | null>(null);
+  const savedCr = useRef(meeting.executive_summary || meeting.summary || '');
+  const savedAgenda = useRef(meeting.ordre_du_jour || '');
+  const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.statut === 'VALIDE');
   const [isSavingCr, setIsSavingCr] = useState(false);
   const [showSplitView, setShowSplitView] = useState(false);
 
@@ -147,21 +161,24 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
 
   const fetchAuditEvents = async () => {
+    if (isDemoMode) return;
+    setAuditError(null);
     setIsLoadingAudit(true);
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/audit`, { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setAuditEvents(data.events || []);
-      }
+      } else { throw new Error('Impossible de charger l’historique de cette séance.'); }
     } catch (err) {
-      console.error(err);
+      setAuditError(err instanceof Error ? err.message : 'Historique indisponible.');
     } finally {
       setIsLoadingAudit(false);
     }
   };
 
   useEffect(() => {
+    if (isDemoMode) return;
     fetch(`/api/meetings/${meeting.id}/files`, { credentials: 'include' })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
@@ -197,6 +214,8 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
     : (meeting.template?.name ? `${meeting.template.name}` : 'Aucun modèle sélectionné');
 
   const handleUploadMeetingFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setMutationError(null);
+    if (isDemoMode) { setMutationMessage('L’ajout de fichiers réels est disponible dans votre espace connecté.'); return; }
     if (!e.target.files || !e.target.files[0]) return;
     const f = e.target.files[0];
     setIsUploadingFile(true);
@@ -216,15 +235,17 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         const data = await res.json();
         setMeetingFiles(prev => [...prev, data.attachment]);
         fetchAuditEvents();
-      }
+      } else { throw new Error('Le fichier n’a pas été ajouté. Réessayez.'); }
     } catch (err) {
-      console.error(err);
+      setMutationError(err instanceof Error ? err.message : 'Le fichier n’a pas été ajouté.');
     } finally {
       setIsUploadingFile(false);
     }
   };
 
   const handleToggleIncludeIa = async (fileId: string, currentVal?: boolean) => {
+    if (isDemoMode) { setMutationMessage('La sélection de sources réelles est disponible dans votre espace connecté.'); return; }
+    setMutationError(null);
     const newVal = currentVal === false ? true : false;
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/files/${fileId}`, {
@@ -238,13 +259,15 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
           prev.map(f => (f.id === fileId ? { ...f, inclure_ia: newVal } : f))
         );
         fetchAuditEvents();
-      }
+      } else { throw new Error('La sélection du fichier n’a pas été enregistrée.'); }
     } catch (err) {
-      console.error(err);
+      setMutationError(err instanceof Error ? err.message : 'Le fichier n’a pas été modifié.');
     }
   };
 
   const handleDeleteMeetingFile = async (fileId: string) => {
+    if (isDemoMode) { setMutationMessage('Les pièces jointes de ce dossier sont des exemples.'); return; }
+    setMutationError(null);
     if (!confirm('Supprimer cette pièce jointe ?')) return;
     try {
       const res = await fetch(`/api/meetings/${meeting.id}/files/${fileId}`, {
@@ -254,15 +277,16 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
       if (res.ok) {
         setMeetingFiles(prev => prev.filter(f => f.id !== fileId));
         fetchAuditEvents();
-      }
+      } else { throw new Error('La suppression du fichier a échoué.'); }
     } catch (err) {
-      console.error(err);
+      setMutationError(err instanceof Error ? err.message : 'Le fichier n’a pas été supprimé.');
     }
   };
 
   const handleTriggerProcess = async () => {
+    if (isDemoMode) { setProcessingStatus('Le traitement de sources réelles est disponible dans votre espace connecté.'); return; }
     if (!hasAudio) {
-      alert("Impossible de lancer le traitement : aucun enregistrement audio n'est rattaché à cette séance.");
+      setMutationError('Ajoutez un enregistrement audio à ce dossier avant de lancer le traitement.');
       return;
     }
     setIsProcessing(true);
@@ -287,67 +311,66 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   };
 
   const handleSaveTemplate = async () => {
+    setMutationError(null); setMutationMessage(null);
     try {
-      const res = await fetch(`/api/meetings/${meeting.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ document_template_id: selectedTemplateId || null })
-      });
-      if (res.ok) {
-        alert('Modèle de document mis à jour avec succès.');
-        fetchAuditEvents();
-      }
-    } catch (e) {
-      console.error(e);
-    }
+      if (isDemoMode) await meetingRepository.update(meeting.id, { document_template_id: selectedTemplateId || undefined });
+      else await mutateWorkspaceJson(`/api/meetings/${meeting.id}`, { document_template_id: selectedTemplateId || null });
+      onMeetingChanged?.();
+      setMutationMessage(isDemoMode ? 'Modèle modifié dans cette démonstration.' : 'Modèle de document enregistré.');
+      fetchAuditEvents();
+    } catch (error) { setMutationError(error instanceof Error ? error.message : 'Le modèle n’a pas été enregistré.'); }
   };
 
   const handleSaveAgenda = async () => {
-    setIsSavingAgenda(true);
+    setIsSavingAgenda(true); setMutationError(null); setMutationMessage(null);
     try {
-      const res = await fetch(`/api/meetings/${meeting.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ ordre_du_jour: ordreDuJour })
-      });
-      if (res.ok) {
-        setIsEditingAgenda(false);
-        fetchAuditEvents();
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsSavingAgenda(false);
-    }
+      if (isDemoMode) await meetingRepository.update(meeting.id, { ordre_du_jour: ordreDuJour });
+      else await mutateWorkspaceJson(`/api/meetings/${meeting.id}`, { ordre_du_jour: ordreDuJour });
+      onMeetingChanged?.();
+      savedAgenda.current = ordreDuJour;
+      setIsEditingAgenda(false);
+      setMutationMessage('Ordre du jour enregistré.');
+      fetchAuditEvents();
+    } catch (error) { setMutationError(error instanceof Error ? error.message : 'L’ordre du jour n’a pas été enregistré.'); }
+    finally { setIsSavingAgenda(false); }
   };
 
   const handleToggleAction = async (actionId: string, currentStatus?: string) => {
+    if (pendingActionId) return;
     const nextStatus = currentStatus === 'done' ? 'todo' : 'done';
-    const backendStatut = nextStatus === 'done' ? 'TERMINE' : 'A_FAIRE';
-
-    // Optimistic UI update
-    setActionsList(prev =>
-      prev.map(a => (a.id === actionId ? { ...a, status: nextStatus } : a))
-    );
-    onToggleActionStatus(meeting.id, actionId);
-
+    setPendingActionId(actionId); setMutationError(null); setMutationMessage(null);
     try {
-      await fetch(`/api/meetings/${meeting.id}/actions/${actionId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ statut: backendStatut })
-      });
+      if (!isDemoMode) await mutateWorkspaceJson(`/api/meetings/${meeting.id}/actions/${actionId}`, { statut: nextStatus === 'done' ? 'TERMINE' : 'A_FAIRE' });
+      await onToggleActionStatus(meeting.id, actionId);
+      setActionsList(prev => prev.map(action => action.id === actionId ? { ...action, status: nextStatus } : action));
+      setMutationMessage(isDemoMode ? 'Action modifiée dans cette démonstration.' : 'État de l’action enregistré.');
       fetchAuditEvents();
-    } catch (err) {
-      console.error(err);
-    }
+    } catch (error) { setMutationError(error instanceof Error ? error.message : 'L’action n’a pas été modifiée.'); }
+    finally { setPendingActionId(null); }
   };
 
-  const copyToClipboard = (text: string, id: string, type: 'decision' | 'transcript') => {
-    navigator.clipboard.writeText(text);
+  const saveCompteRendu = async (lockOfficial = false) => {
+    if (isSavingCr) return;
+    setIsSavingCr(true); setMutationError(null); setMutationMessage(null);
+    try {
+      if (isDemoMode) {
+        await meetingRepository.update(meeting.id, { summary: crSummary, executive_summary: crSummary, ...(lockOfficial ? { statut: 'VALIDE' } : {}) });
+      } else {
+        const result = await mutateWorkspaceJson<{ compte_rendu?: { version?: number } }>(`/api/meetings/${meeting.id}/compte-rendu`, { synthese_executive: crSummary, lockOfficial });
+        setCrVersion(typeof result?.compte_rendu?.version === 'number' ? result.compte_rendu.version : null);
+      }
+      onMeetingChanged?.();
+      savedCr.current = crSummary;
+      setIsEditingCr(false);
+      if (lockOfficial) setIsOfficialLocked(true);
+      setMutationMessage(isDemoMode ? (lockOfficial ? 'Validation simulée dans ce dossier fictif.' : 'Texte enregistré dans cette démonstration.') : (lockOfficial ? 'Compte rendu validé par le serveur.' : 'Nouvelle version enregistrée.'));
+      fetchAuditEvents();
+    } catch (error) { setMutationError(error instanceof Error ? error.message : 'Le compte rendu n’a pas été enregistré.'); }
+    finally { setIsSavingCr(false); }
+  };
+
+  const copyToClipboard = async (text: string, id: string, type: 'decision' | 'transcript') => {
+    try { await navigator.clipboard.writeText(text); } catch { setMutationError('La copie a échoué. Sélectionnez le texte pour le copier.'); return; }
     if (type === 'decision') {
       setCopiedDecisionId(id);
       setTimeout(() => setCopiedDecisionId(null), 2000);
@@ -412,6 +435,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
   return (
     <div className="p-6 sm:p-8 max-w-5xl mx-auto space-y-6 animate-in fade-in duration-150">
+      {isDemoMode && <p className="workspace-notice">Dossier fictif · Les modifications restent dans cette démonstration.</p>}
       {/* Back button & Confidentiality Warning */}
       <div className="flex items-center justify-between gap-4">
         <button
@@ -442,7 +466,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
       {/* Meeting Central Header Card */}
       <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 sm:p-7 shadow-xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="workspace-dossier-head flex flex-col sm:items-start justify-between gap-4">
           <div className="space-y-2.5 min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white leading-tight">
@@ -503,7 +527,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             </button>
 
             <button
-              onClick={() => window.print()}
+              onClick={() => { setActiveTab('cr'); window.setTimeout(() => window.print(), 100); }}
               className="px-3 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 bg-neutral-100 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:hover:bg-neutral-700 rounded-lg transition-colors flex items-center gap-1.5"
               title="Imprimer ou exporter au format PDF"
             >
@@ -536,7 +560,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
         {/* Processing notification banner if active */}
         {processingStatus && (
-          <div className="p-3 bg-indigo-50 dark:bg-indigo-950/40 rounded-lg border border-indigo-200 dark:border-indigo-800 text-xs font-medium text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
+          <div role="status" className={processingStatus.startsWith('Erreur') ? 'workspace-error flex items-center gap-2' : 'workspace-notice flex items-center gap-2'}>
             <Sparkles className="w-4 h-4 shrink-0" />
             <span>{processingStatus}</span>
           </div>
@@ -568,7 +592,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             <div>
               <div className="text-xs font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
                 <span>Enregistrement Audio de la Séance</span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500">Opus 64 kbps</span>
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500">Source audio</span>
               </div>
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Cliquez sur un horodatage dans la transcription pour écouter l'intervention</p>
             </div>
@@ -679,6 +703,8 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
         </button>
       </div>
 
+      {mutationError && <p ref={feedbackRef} className="workspace-error" role="alert">{mutationError}</p>}
+      {mutationMessage && <p className="workspace-notice" role="status">{mutationMessage}</p>}
       {/* TAB 1: VUE D'ENSEMBLE */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
@@ -701,7 +727,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 ) : (
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setIsEditingAgenda(false)}
+                      onClick={() => { setOrdreDuJour(savedAgenda.current); setIsEditingAgenda(false); }}
                       className="px-2.5 py-1 text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
                     >
                       Annuler
@@ -721,7 +747,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
             {isEditingAgenda ? (
               <textarea
-                value={ordreDuJour}
+                aria-label="Ordre du jour de la séance" value={ordreDuJour}
                 onChange={e => setOrdreDuJour(e.target.value)}
                 rows={3}
                 placeholder="Renseignez l'ordre du jour ou les points abordés..."
@@ -808,6 +834,8 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                     <input
                       type="checkbox"
                       checked={rec.status === 'done'}
+                    disabled={pendingActionId !== null}
+                    aria-label={`Marquer « ${rec.recommendation} » comme ${rec.status === 'done' ? 'à faire' : 'terminée'}`}
                       onChange={() => handleToggleAction(rec.id, rec.status)}
                       className="mt-0.5 rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                     />
@@ -885,11 +913,11 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                   Compte Rendu de Séance
                 </h2>
                 <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  {crVersion === 1 ? 'V1 · Synthèse IA' : `V${crVersion} · Version amendée`}
+                  {crVersion ? `Version ${crVersion}` : isDemoMode ? 'Exemple de compte rendu' : 'Compte rendu de séance'}
                 </span>
                 {isOfficialLocked && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    Officiel validé & verrouillé ✓
+                    {isDemoMode ? 'Validation simulée' : 'Compte rendu validé'}
                   </span>
                 )}
               </div>
@@ -922,62 +950,30 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                     ) : (
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => setIsEditingCr(false)}
+                          onClick={() => { setCrSummary(savedCr.current); setIsEditingCr(false); }}
                           className="px-2.5 py-1 text-xs font-medium text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
                         >
                           Annuler
                         </button>
                         <button
                           disabled={isSavingCr}
-                          onClick={async () => {
-                            setIsSavingCr(true);
-                            try {
-                              await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
-                                method: 'PATCH',
-                                headers: { 'Content-Type': 'application/json' },
-                                credentials: 'include',
-                                body: JSON.stringify({ synthese_executive: crSummary })
-                              });
-                              setCrVersion(v => v + 1);
-                              setIsEditingCr(false);
-                              fetchAuditEvents();
-                              alert('Nouvelle version du Compte Rendu (amendée) enregistrée et historisée.');
-                            } catch (err: any) {
-                              alert(`Erreur : ${err?.message || 'Sauvegarde échouée'}`);
-                            } finally {
-                              setIsSavingCr(false);
-                            }
-                          }}
+                          onClick={() => saveCompteRendu()}
                           className="px-3 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs flex items-center gap-1.5"
                         >
                           <Save className="w-3.5 h-3.5" />
-                          <span>Enregistrer (V{crVersion + 1})</span>
+                          <span>Enregistrer le texte</span>
                         </button>
                       </div>
                     )}
 
                     <button
-                      onClick={async () => {
-                        if (!confirm('Confirmez-vous la validation et le verrouillage officiel de cette séance ?')) return;
-                        try {
-                          await fetch(`/api/meetings/${meeting.id}/compte-rendu`, {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify({ lockOfficial: true, synthese_executive: crSummary })
-                          });
-                          setIsOfficialLocked(true);
-                          fetchAuditEvents();
-                          alert('Version officielle validée, datée et archivée.');
-                        } catch {
-                          setIsOfficialLocked(true);
-                        }
-                      }}
+                      disabled={isSavingCr || !crSummary.trim()}
+                      onClick={() => { if (confirm(isDemoMode ? 'Simuler la validation de ce dossier fictif ?' : 'Valider ce compte rendu ? Il ne pourra plus être modifié.')) saveCompteRendu(true); }}
                       className="px-3 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs flex items-center gap-1.5 transition-colors"
                       title="Valider et verrouiller la version officielle"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Valider & Verrouiller Officiel</span>
+                      <span>{isSavingCr ? 'Enregistrement…' : isDemoMode ? 'Simuler la validation' : 'Valider le compte rendu'}</span>
                     </button>
                   </div>
                 )}
@@ -994,7 +990,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                   </div>
                   {isEditingCr ? (
                     <textarea
-                      value={crSummary}
+                      aria-label="Texte du compte rendu" value={crSummary}
                       onChange={e => setCrSummary(e.target.value)}
                       rows={18}
                       className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
@@ -1021,7 +1017,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                     <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2" />
                     <input
                       type="text"
-                      placeholder="Filtrer la transcription..."
+                      aria-label="Filtrer la transcription" placeholder="Filtrer la transcription..."
                       value={transcriptSearch}
                       onChange={e => setTranscriptSearch(e.target.value)}
                       className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
@@ -1060,7 +1056,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             ) : (
               isEditingCr ? (
                 <textarea
-                  value={crSummary}
+                  aria-label="Texte du compte rendu" value={crSummary}
                   onChange={e => setCrSummary(e.target.value)}
                   rows={12}
                   className="w-full p-3 text-xs rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500 leading-relaxed font-sans"
@@ -1084,7 +1080,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Rechercher des termes dans la transcription..."
+                aria-label="Rechercher dans la transcription" placeholder="Rechercher des termes dans la transcription..."
                 value={transcriptSearch}
                 onChange={e => setTranscriptSearch(e.target.value)}
                 className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
@@ -1094,7 +1090,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             <div className="flex items-center gap-2">
               {speakersList.length > 0 && (
                 <select
-                  value={speakerFilter}
+                  aria-label="Filtrer par intervenant" value={speakerFilter}
                   onChange={e => setSpeakerFilter(e.target.value)}
                   className="h-8 px-2.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
                 >
@@ -1108,11 +1104,11 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               )}
 
               <button
-                onClick={() => copyToClipboard(meeting.transcript || '', 'full', 'transcript')}
+                onClick={() => copyToClipboard(meeting.transcript || (meeting.transcript_segments || []).map(segment => segment.text).join('\n'), 'full', 'transcript')}
                 className="h-8 px-3 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg flex items-center gap-1.5 transition-colors"
               >
                 <Copy className="w-3 h-3 text-neutral-400" />
-                <span>Copier tout</span>
+                <span>Copier le texte</span>
               </button>
             </div>
           </div>
@@ -1151,7 +1147,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
                       <button
                         onClick={() => copyToClipboard(segment.text, String(idx), 'transcript')}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-opacity"
+                        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-opacity"
                         title="Copier le segment"
                       >
                         {copiedTranscriptIndex === idx ? (
@@ -1268,6 +1264,8 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                   <input
                     type="checkbox"
                     checked={rec.status === 'done'}
+                    disabled={pendingActionId !== null}
+                    aria-label={`Marquer « ${rec.recommendation} » comme ${rec.status === 'done' ? 'à faire' : 'terminée'}`}
                     onChange={() => handleToggleAction(rec.id, rec.status)}
                     className="mt-0.5 rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                   />
@@ -1327,7 +1325,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
             <div className="flex items-center gap-3">
               <select
-                value={selectedTemplateId}
+                aria-label="Modèle de document" value={selectedTemplateId}
                 onChange={e => setSelectedTemplateId(e.target.value)}
                 className="flex-1 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg p-2.5 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
               >
@@ -1373,7 +1371,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
 
               <div className="flex items-center gap-2">
                 <select
-                  value={uploadCategory}
+                  aria-label="Catégorie de pièce jointe" value={uploadCategory}
                   onChange={e => setUploadCategory(e.target.value as any)}
                   className="h-8 px-2 text-xs border border-neutral-300 dark:border-neutral-700 rounded-lg bg-neutral-50 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200"
                 >
@@ -1454,7 +1452,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                       </div>
 
                       <a
-                        href={`/api/meetings/${meeting.id}/files/${file.id}`}
+                        href={`/api/meetings/${meeting.id}/files/${file.id}/download`}
                         target="_blank"
                         rel="noreferrer"
                         className="p-1.5 text-neutral-400 hover:text-indigo-600 rounded-md transition-colors"
@@ -1488,7 +1486,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 <span>Journal d'audit de la séance</span>
               </h2>
               <p className="text-xs text-neutral-400 mt-0.5">
-                Traçabilité immuable de toutes les actions, modifications et validations effectuées sur ce dossier.
+                Modifications et validations enregistrées pour ce dossier, avec leur auteur et leur date.
               </p>
             </div>
             <button
@@ -1500,7 +1498,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
             </button>
           </div>
 
-          {isLoadingAudit ? (
+          {auditError ? <p className="workspace-error" role="alert">{auditError}</p> : isDemoMode ? <p className="workspace-notice">Les événements réels du journal sont disponibles dans votre espace connecté.</p> : isLoadingAudit ? (
             <div className="py-12 flex justify-center">
               <Loader2 className="w-5 h-5 animate-spin text-neutral-400" />
             </div>

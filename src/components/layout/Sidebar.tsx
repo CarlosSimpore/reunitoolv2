@@ -1,3 +1,5 @@
+import React, { useEffect, useRef } from 'react';
+import { Brand } from '../public/Brand';
 import {
   LayoutDashboard,
   CalendarDays,
@@ -8,7 +10,8 @@ import {
   Chrome,
   Sun,
   Moon,
-  LogOut
+  LogOut,
+  X
 } from 'lucide-react';
 
 export type NavigationTab =
@@ -19,6 +22,8 @@ export type NavigationTab =
   | 'settings';
 
 interface SidebarProps {
+  mobileOpen?: boolean;
+  onClose?: () => void;
   currentTab: NavigationTab;
   onSelectTab: (tab: NavigationTab) => void;
   pendingActionsCount: number;
@@ -35,6 +40,8 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  mobileOpen = false,
+  onClose,
   currentTab,
   onSelectTab,
   pendingActionsCount,
@@ -51,49 +58,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'settings' as const, label: 'Paramètres', icon: Settings }
   ];
 
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const selectTab = (tab: NavigationTab) => { onSelectTab(tab); onClose?.(); };
+
+  useEffect(() => {
+    if (!mobileOpen || !window.matchMedia('(max-width: 900px)').matches) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const main = document.querySelector<HTMLElement>('.workspace-main-column');
+    const previousInert = main?.inert;
+    if (main) main.inert = true;
+    closeRef.current?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); onClose?.(); }
+      if (event.key !== 'Tab') return;
+      const items = Array.from(drawerRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]') || []);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    const media = window.matchMedia('(max-width: 900px)');
+    const handleResize = () => { if (!media.matches) onClose?.(); };
+    media.addEventListener('change', handleResize);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      media.removeEventListener('change', handleResize);
+      document.removeEventListener('keydown', handleKey);
+      if (main) main.inert = previousInert || false;
+      previousFocus?.focus();
+    };
+  }, [mobileOpen, onClose]);
+
   return (
-    <aside className="w-64 shrink-0 flex flex-col border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 select-none transition-colors duration-200">
-      {/* Brand Header */}
-      <div className="h-16 flex items-center justify-between px-5 border-b border-neutral-200/80 dark:border-neutral-800">
-        <div
-          onClick={() => onSelectTab('home')}
-          className="flex items-center gap-2.5 cursor-pointer group"
-        >
-          <div className="w-8 h-8 rounded-lg bg-indigo-600 dark:bg-indigo-500 flex items-center justify-center text-white shadow-xs group-hover:bg-indigo-700 transition-colors">
-            <Radio className="w-4 h-4" />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-semibold text-base tracking-tight text-neutral-900 dark:text-white leading-none">
-              REUNItool
-            </span>
-            <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium mt-1">
-              Intelligence de Séances
-            </span>
-          </div>
-        </div>
-
-        <button
-          onClick={onToggleTheme}
-          aria-label="Changer de thème"
-          className="p-1.5 rounded-md text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-        >
-          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
+    <>
+    {mobileOpen && <div className="workspace-nav-backdrop" onClick={onClose} aria-hidden="true" />}
+    <aside ref={drawerRef} id="workspace-navigation" className={`workspace-sidebar ${mobileOpen ? 'is-open' : ''}`} aria-label="Espace de travail" role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen ? true : undefined}>
+      <div className="workspace-brand-row">
+        <Brand onClick={() => selectTab('home')} />
+        <button ref={closeRef} type="button" className="workspace-nav-close workspace-icon-button" onClick={onClose} aria-label="Fermer la navigation"><X size={20} /></button>
       </div>
-
+      <div className="workspace-space-label"><span className="eyebrow">ESPACE DE TRAVAIL</span><span>Vos séances, dans la continuité.</span></div>
       {/* Main Navigation */}
       <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
         <div className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
           Navigation
         </div>
-        <nav className="space-y-1">
+        <nav className="space-y-1" aria-label="Navigation principale">
           {navItems.map(item => {
             const Icon = item.icon;
             const isActive = currentTab === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => onSelectTab(item.id)}
+                onClick={() => selectTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                   isActive
                     ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
@@ -104,11 +123,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-neutral-400'}`} />
                   <span className="truncate">{item.label}</span>
                 </div>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="ml-2 px-1.5 py-0.5 text-[10px] font-mono tabular-nums rounded bg-neutral-200/80 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-                    {item.badge}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -117,8 +131,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* User / Workspace Footer */}
       <div className="p-3 border-t border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/40 dark:bg-neutral-900/60 flex items-center justify-between gap-2">
-        <div
-          onClick={() => onSelectTab('settings')}
+        <button type="button"
+          onClick={() => selectTab('settings')}
           className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors min-w-0 flex-1"
         >
           <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-xs flex items-center justify-center shrink-0">
@@ -140,12 +154,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : 'Session Active'}
             </p>
           </div>
-        </div>
+        </button>
 
+        <button type="button" onClick={onToggleTheme} aria-label={isDark ? "Activer le thème clair" : "Activer le thème sombre"} className="workspace-icon-button">{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
         {onLogout && (
           <button
             onClick={onLogout}
-            title="Se déconnecter"
+            title="Se déconnecter" aria-label="Se déconnecter"
             className="p-1.5 rounded-lg text-neutral-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
           >
             <LogOut className="w-4 h-4" />
@@ -153,5 +168,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
     </aside>
+    </>
   );
 };

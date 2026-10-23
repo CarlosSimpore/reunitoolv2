@@ -1,5 +1,5 @@
 // server/db/index.ts
-import { getDatabasePool, checkDatabaseHealth, runMigrations } from './pool';
+import { getDatabasePool, checkDatabaseHealth, runMigrations, verifyProductionDatabase } from './pool';
 import { PostgresMeetingRepository, type IMeetingRepository } from './repository';
 import { FallbackMeetingRepository } from './fallback-store';
 
@@ -20,7 +20,8 @@ export async function initDatabaseRepository(): Promise<IMeetingRepository> {
       const client = await pool.connect();
       try {
         console.log('[REUNItool Database] Connected to PostgreSQL. Checking migrations...');
-        await runMigrations(client);
+        if (isProd) await verifyProductionDatabase(client);
+        else await runMigrations(client);
         console.log('[REUNItool Database] Migrations checked / applied.');
         repositoryInstance = new PostgresMeetingRepository(pool);
         return repositoryInstance;
@@ -47,6 +48,9 @@ export async function initDatabaseRepository(): Promise<IMeetingRepository> {
 
 export function getMeetingRepository(): IMeetingRepository {
   if (!repositoryInstance) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('[REUNItool Database] Repository is not initialized; production database is not ready.');
+    }
     if (!fallbackInstance) {
       fallbackInstance = new FallbackMeetingRepository();
     }
@@ -58,3 +62,5 @@ export function getMeetingRepository(): IMeetingRepository {
 export { checkDatabaseHealth };
 export * from './types';
 export * from './repository';
+
+export { OfficialReportLockedError } from './errors';

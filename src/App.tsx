@@ -1,68 +1,131 @@
-import React, { useState, useEffect } from 'react';
-import { Sidebar, NavigationTab } from './components/layout/Sidebar';
-import { TopBar } from './components/layout/TopBar';
-import { ExtensionNotificationBanner } from './components/layout/ExtensionNotificationBanner';
-import { DashboardView } from './components/views/DashboardView';
-import { MeetingsListView } from './components/views/MeetingsListView';
-import { MeetingDetailView } from './components/views/MeetingDetailView';
-import { MyActionsView } from './components/views/MyActionsView';
-import { DocumentsView } from './components/views/DocumentsView';
-import { SettingsView } from './components/views/SettingsView';
-import { LoginView } from './components/views/LoginView';
-import { LandingPageView } from './components/views/LandingPageView';
-import { RegisterView } from './components/views/RegisterView';
-import { CommandPalette } from './components/modals/CommandPalette';
-import { UploadMeetingModal } from './components/modals/UploadMeetingModal';
-import { RecordMeetingModal } from './components/modals/RecordMeetingModal';
-import { GoogleDocPreviewModal } from './components/modals/GoogleDocPreviewModal';
-import { ShareMeetingModal } from './components/modals/ShareMeetingModal';
-import { Brand } from './components/public/Brand';
-import { meetingRepository } from './services/meeting-repository';
-import { Meeting } from './types/meeting';
-import { UPCOMING_MEETINGS } from './services/demo-data';
+import "./styles/workspace.css";
+import React, { useState, useEffect } from "react";
+import { Sidebar, NavigationTab } from "./components/layout/Sidebar";
+import { TopBar } from "./components/layout/TopBar";
+import { ExtensionNotificationBanner } from "./components/layout/ExtensionNotificationBanner";
+import { DashboardView } from "./components/views/DashboardView";
+import { MeetingsListView } from "./components/views/MeetingsListView";
+import { MeetingDetailView } from "./components/views/MeetingDetailView";
+import { MyActionsView } from "./components/views/MyActionsView";
+import { DocumentsView } from "./components/views/DocumentsView";
+import { SettingsView } from "./components/views/SettingsView";
+import { LoginView } from "./components/views/LoginView";
+import { LandingPageView } from "./components/views/LandingPageView";
+import { RegisterView } from "./components/views/RegisterView";
+import { CommandPalette } from "./components/modals/CommandPalette";
+import { UploadMeetingModal } from "./components/modals/UploadMeetingModal";
+import { RecordMeetingModal } from "./components/modals/RecordMeetingModal";
+import { GoogleDocPreviewModal } from "./components/modals/GoogleDocPreviewModal";
+import { ShareMeetingModal } from "./components/modals/ShareMeetingModal";
+import { Brand } from "./components/public/Brand";
+import { meetingRepository } from "./services/meeting-repository";
+import { Meeting } from "./types/meeting";
+import { UPCOMING_MEETINGS } from "./services/demo-data";
 
-const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo';
-type PublicView = 'landing' | 'login' | 'register';
-const publicViewFromLocation = (): PublicView => window.location.hash === '#connexion' ? 'login' : window.location.hash === '#inscription' ? 'register' : 'landing';
+const isDemoMode =
+  typeof import.meta !== "undefined" &&
+  import.meta.env?.VITE_DATA_MODE === "demo";
+type PublicView = "landing" | "login" | "register";
+const publicViewFromLocation = (): PublicView =>
+  window.location.hash === "#connexion"
+    ? "login"
+    : window.location.hash === "#inscription"
+      ? "register"
+      : "landing";
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [unauthView, setUnauthView] = useState<PublicView>(publicViewFromLocation);
+  const [unauthView, setUnauthView] = useState<PublicView>(
+    publicViewFromLocation,
+  );
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
-  const [currentTab, setCurrentTab] = useState<NavigationTab>('home');
-  const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [currentTab, setCurrentTab] = useState<NavigationTab>("home");
+  const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(
+    null,
+  );
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingDetail, setMeetingDetail] = useState<Meeting | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [detailReload, setDetailReload] = useState(0);
+
+  useEffect(() => {
+    if (isDemoMode || !selectedMeetingId || !currentUser) return;
+    let active = true;
+    setMeetingDetail(null);
+    setDetailError("");
+    meetingRepository
+      .get(selectedMeetingId)
+      .then((detail) => {
+        if (!active) return;
+        if (detail) setMeetingDetail(detail);
+        else
+          setDetailError(
+            "Ce dossier n’a pas pu être chargé. Vérifiez votre accès ou réessayez.",
+          );
+      })
+      .catch(() => {
+        if (active)
+          setDetailError(
+            "Le dossier est momentanément indisponible. Réessayez.",
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedMeetingId, currentUser, meetings, detailReload]);
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('reunitool_theme') === 'dark';
+      return localStorage.getItem("reunitool_theme") === "dark";
     } catch {
       return false;
     }
   });
 
   const navigatePublic = (view: PublicView) => {
-    const hash = view === 'login' ? '#connexion' : view === 'register' ? '#inscription' : '';
-    if (window.location.hash !== hash) window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
+    const hash =
+      view === "login"
+        ? "#connexion"
+        : view === "register"
+          ? "#inscription"
+          : "";
+    if (window.location.hash !== hash)
+      window.history.pushState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}${hash}`,
+      );
     setUnauthView(view);
     window.scrollTo(0, 0);
   };
 
   useEffect(() => {
     const syncPublicView = () => setUnauthView(publicViewFromLocation());
-    window.addEventListener('popstate', syncPublicView);
-    window.addEventListener('hashchange', syncPublicView);
+    window.addEventListener("popstate", syncPublicView);
+    window.addEventListener("hashchange", syncPublicView);
     return () => {
-      window.removeEventListener('popstate', syncPublicView);
-      window.removeEventListener('hashchange', syncPublicView);
+      window.removeEventListener("popstate", syncPublicView);
+      window.removeEventListener("hashchange", syncPublicView);
     };
   }, []);
 
   useEffect(() => {
-    document.title = currentUser ? 'REUNItool — Espace de travail' : unauthView === 'login' ? 'Connexion — REUNItool' : unauthView === 'register' ? 'Créer une organisation — REUNItool' : 'REUNItool — De la séance aux décisions suivies';
+    document.title = currentUser
+      ? "REUNItool — Espace de travail"
+      : unauthView === "login"
+        ? "Connexion — REUNItool"
+        : unauthView === "register"
+          ? "Créer une organisation — REUNItool"
+          : "REUNItool — De la séance aux décisions suivies";
     if (currentUser || isAuthLoading) return;
     const frame = requestAnimationFrame(() => {
-      const title = document.querySelector<HTMLElement>('.auth-form-content h1');
-      if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+      const title = document.querySelector<HTMLElement>(
+        ".auth-form-content h1",
+      );
+      if (title) {
+        title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [unauthView, currentUser, isAuthLoading]);
@@ -71,7 +134,7 @@ export default function App() {
   const checkAuth = async () => {
     setIsAuthLoading(true);
     try {
-      const res = await fetch('/api/auth/me', { credentials: 'include' });
+      const res = await fetch("/api/auth/me", { credentials: "include" });
       if (res.ok) {
         const data = await res.json();
         setCurrentUser(data.user);
@@ -87,12 +150,15 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
     } catch (e) {
       console.error(e);
     } finally {
       setCurrentUser(null);
-      navigatePublic('landing');
+      navigatePublic("landing");
     }
   };
 
@@ -104,9 +170,10 @@ export default function App() {
     window.fetch = async (...args) => {
       const response = await originalFetch(...args);
       if (response.status === 401) {
-        const url = typeof args[0] === 'string' ? args[0] : (args[0] as Request).url;
+        const url =
+          typeof args[0] === "string" ? args[0] : (args[0] as Request).url;
         // Do not loop on /api/auth/me or login
-        if (!url.includes('/api/auth/login') && !url.includes('/api/auth/me')) {
+        if (!url.includes("/api/auth/login") && !url.includes("/api/auth/me")) {
           setCurrentUser(null);
         }
       }
@@ -134,49 +201,60 @@ export default function App() {
   useEffect(() => {
     if (currentUser) {
       loadMeetings();
+    } else {
+      setMeetings([]);
+      setSelectedMeetingId(null);
+      setMeetingDetail(null);
     }
   }, [currentUser]);
 
   // Sync dark class on <html>
   useEffect(() => {
     if (isDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('reunitool_theme', 'dark');
+      document.documentElement.classList.add("dark");
+      localStorage.setItem("reunitool_theme", "dark");
     } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('reunitool_theme', 'light');
+      document.documentElement.classList.remove("dark");
+      localStorage.setItem("reunitool_theme", "light");
     }
   }, [isDark]);
 
   const toggleTheme = () => {
-    setIsDark(prev => !prev);
+    setIsDark((prev) => !prev);
   };
 
   const handleSelectMeeting = (id: string) => {
     setSelectedMeetingId(id);
-    setCurrentTab('meetings');
+    setCurrentTab("meetings");
   };
 
   const handleBackToMeetings = () => {
     setSelectedMeetingId(null);
   };
 
-  const handleToggleActionStatus = async (meetingId: string, actionId: string) => {
-    const meeting = meetings.find(m => m.id === meetingId);
+  const handleToggleActionStatus = async (
+    meetingId: string,
+    actionId: string,
+  ) => {
+    if (!isDemoMode) {
+      await loadMeetings();
+      return;
+    }
+    const meeting = meetings.find((m) => m.id === meetingId);
     if (!meeting) return;
 
-    const updatedRecommendations = meeting.recommendations.map(rec => {
+    const updatedRecommendations = meeting.recommendations.map((rec) => {
       if (rec.id === actionId) {
         return {
           ...rec,
-          status: (rec.status === 'done' ? 'todo' : 'done') as 'todo' | 'done'
+          status: (rec.status === "done" ? "todo" : "done") as "todo" | "done",
         };
       }
       return rec;
     });
 
     await meetingRepository.update(meetingId, {
-      recommendations: updatedRecommendations
+      recommendations: updatedRecommendations,
     });
 
     loadMeetings();
@@ -185,7 +263,7 @@ export default function App() {
   const handleMeetingProcessed = (newMeetingId: string) => {
     loadMeetings();
     setSelectedMeetingId(newMeetingId);
-    setCurrentTab('meetings');
+    setCurrentTab("meetings");
   };
 
   const handleResetData = () => {
@@ -195,30 +273,33 @@ export default function App() {
   };
 
   const selectedMeeting = selectedMeetingId
-    ? meetings.find(m => m.id === selectedMeetingId) || null
+    ? isDemoMode
+      ? meetings.find((m) => m.id === selectedMeetingId) || null
+      : meetingDetail?.id === selectedMeetingId ? meetingDetail : null
     : null;
 
   const pendingActionsCount = meetings.reduce(
-    (acc, m) => acc + m.recommendations.filter(r => r.status !== 'done').length,
-    0
+    (acc, m) =>
+      acc + m.recommendations.filter((r) => r.status !== "done").length,
+    0,
   );
 
   // Compute title for top bar
   const getTabTitle = () => {
     if (selectedMeeting) return selectedMeeting.title;
     switch (currentTab) {
-      case 'home':
-        return 'Accueil';
-      case 'meetings':
-        return 'Réunions';
-      case 'actions':
-        return 'Mes actions';
-      case 'documents':
-        return 'Documents';
-      case 'settings':
-        return 'Paramètres';
+      case "home":
+        return "Accueil";
+      case "meetings":
+        return "Réunions";
+      case "actions":
+        return "Mes actions";
+      case "documents":
+        return "Documents";
+      case "settings":
+        return "Paramètres";
       default:
-        return 'REUNItool';
+        return "REUNItool";
     }
   };
 
@@ -232,40 +313,45 @@ export default function App() {
   }
 
   if (!currentUser) {
-    if (unauthView === 'login') {
+    if (unauthView === "login") {
       return (
         <LoginView
-          onLoginSuccess={user => setCurrentUser(user)}
-          onNavigateToRegister={() => navigatePublic('register')}
-          onNavigateToHome={() => navigatePublic('landing')}
+          onLoginSuccess={(user) => setCurrentUser(user)}
+          onNavigateToRegister={() => navigatePublic("register")}
+          onNavigateToHome={() => navigatePublic("landing")}
         />
       );
     }
 
-    if (unauthView === 'register') {
+    if (unauthView === "register") {
       return (
         <RegisterView
-          onRegisterSuccess={user => setCurrentUser(user)}
-          onNavigateToLogin={() => navigatePublic('login')}
-          onNavigateToHome={() => navigatePublic('landing')}
+          onRegisterSuccess={(user) => setCurrentUser(user)}
+          onNavigateToLogin={() => navigatePublic("login")}
+          onNavigateToHome={() => navigatePublic("landing")}
         />
       );
     }
 
     return (
       <LandingPageView
-        onNavigateToLogin={() => navigatePublic('login')}
-        onNavigateToRegister={() => navigatePublic('register')}
+        onNavigateToLogin={() => navigatePublic("login")}
+        onNavigateToRegister={() => navigatePublic("register")}
       />
     );
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans selection:bg-indigo-500/20 selection:text-indigo-600">
+    <div className="public-site workspace-shell">
       {/* Sidebar Navigation */}
       <Sidebar
-        currentTab={selectedMeetingId ? ('meetings' as NavigationTab) : currentTab}
-        onSelectTab={tab => {
+        currentTab={
+          selectedMeetingId ? ("meetings" as NavigationTab) : currentTab
+        }
+        mobileOpen={mobileNavOpen}
+        onClose={() => setMobileNavOpen(false)}
+        onSelectTab={(tab) => {
+          setMobileNavOpen(false);
           setSelectedMeetingId(null);
           setCurrentTab(tab);
         }}
@@ -277,9 +363,10 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <div className="workspace-main-column">
         {/* Top Header */}
         <TopBar
+          onOpenNavigation={() => setMobileNavOpen(true)}
           currentTitle={getTabTitle()}
           onOpenSearch={() => setIsCommandOpen(true)}
           onStartRecord={() => setIsRecordOpen(true)}
@@ -290,9 +377,43 @@ export default function App() {
         <ExtensionNotificationBanner />
 
         {/* Scrollable Viewport */}
-        <main className="flex-1 overflow-y-auto">
-          {selectedMeeting ? (
+        <main
+          id="workspace-content"
+          tabIndex={-1}
+          className="workspace-content"
+        >
+          {selectedMeetingId && !selectedMeeting ? (
+            <div
+              className="workspace-empty"
+              role={detailError ? "alert" : "status"}
+            >
+              <h1>
+                {detailError ? "Dossier indisponible" : "Ouverture du dossier…"}
+              </h1>
+              {detailError && (
+                <>
+                  <p>{detailError}</p>
+                  <button
+                    type="button"
+                    className="workspace-toolbar-button"
+                    onClick={() => setDetailReload((value) => value + 1)}
+                  >
+                    Réessayer
+                  </button>
+                  <button
+                    type="button"
+                    className="workspace-toolbar-button"
+                    onClick={handleBackToMeetings}
+                  >
+                    Retour aux réunions
+                  </button>
+                </>
+              )}
+            </div>
+          ) : selectedMeeting ? (
             <MeetingDetailView
+              key={selectedMeeting.id}
+              onMeetingChanged={loadMeetings}
               meeting={selectedMeeting}
               onBack={handleBackToMeetings}
               onOpenGoogleDoc={() => setIsGoogleDocOpen(true)}
@@ -301,44 +422,45 @@ export default function App() {
             />
           ) : (
             <>
-              {currentTab === 'home' && (
+              {currentTab === "home" && (
                 <DashboardView
                   meetings={meetings}
                   upcomingMeetings={isDemoMode ? UPCOMING_MEETINGS : []}
                   onSelectMeeting={handleSelectMeeting}
                   onStartRecord={() => setIsRecordOpen(true)}
-                  onNavigateToMeetings={() => setCurrentTab('meetings')}
-                  onNavigateToActions={() => setCurrentTab('actions')}
-                  onNavigateToDocuments={() => setCurrentTab('documents')}
+                  onNavigateToMeetings={() => setCurrentTab("meetings")}
+                  onNavigateToActions={() => setCurrentTab("actions")}
+                  onNavigateToDocuments={() => setCurrentTab("documents")}
                 />
               )}
 
-              {currentTab === 'meetings' && (
+              {currentTab === "meetings" && (
                 <MeetingsListView
                   meetings={meetings}
                   onSelectMeeting={handleSelectMeeting}
                 />
               )}
 
-              {currentTab === 'actions' && (
+              {currentTab === "actions" && (
                 <MyActionsView
+                  onMeetingChanged={loadMeetings}
                   meetings={meetings}
                   onSelectMeeting={handleSelectMeeting}
                   onToggleActionStatus={handleToggleActionStatus}
                 />
               )}
 
-              {currentTab === 'documents' && (
+              {currentTab === "documents" && (
                 <DocumentsView
                   meetings={meetings}
-                  onOpenPreview={m => {
+                  onOpenPreview={(m) => {
                     setSelectedMeetingId(m.id);
                     setIsGoogleDocOpen(true);
                   }}
                 />
               )}
 
-              {currentTab === 'settings' && (
+              {currentTab === "settings" && (
                 <SettingsView
                   user={currentUser}
                   onResetData={handleResetData}
@@ -357,7 +479,7 @@ export default function App() {
         onSelectMeeting={handleSelectMeeting}
         onStartRecord={() => setIsRecordOpen(true)}
         onOpenUpload={() => setIsUploadOpen(true)}
-        onNavigateTab={tab => {
+        onNavigateTab={(tab) => {
           setSelectedMeetingId(null);
           setCurrentTab(tab);
         }}
@@ -375,7 +497,7 @@ export default function App() {
         onMeetingRecorded={handleMeetingProcessed}
         onNavigateToExtension={() => {
           setSelectedMeetingId(null);
-          setCurrentTab('settings');
+          setCurrentTab("settings");
         }}
       />
 

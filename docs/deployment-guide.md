@@ -1,152 +1,62 @@
-# Guide de Déploiement en Production · REUNItool
+# Déploiement REUNItool
 
-Ce document décrit l'architecture d'hébergement, les prérequis d'infrastructure et les étapes détaillées pour déployer **REUNItool** en environnement de production souverain.
+La pile Compose publie uniquement Caddy (80/443). PostgreSQL, MinIO et l'application restent sur le réseau interne. L'API refuse de démarrer en production sans PostgreSQL migré ou avec un rôle SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB ou propriétaire de tables. Le stockage local et le contournement d'authentification sont réservés au développement.
 
----
+## Configuration
 
-## 1. Architecture d'Hébergement
+Copier `.env.production.example` vers `.env.production`, permissions `600`, puis renseigner les valeurs réelles. Les exemples ne constituent pas une configuration exploitable.
 
-Le déploiement en production repose sur une pile conteneurisée orchestrée avec **Docker Compose** et protégée par un reverse proxy avec TLS automatique (**Caddy**) :
+- `DOMAIN_NAME` : domaine public pointant vers le serveur ; `PUBLIC_APP_URL` : URL HTTPS du même domaine.
+- `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` : administrateur PostgreSQL réservé aux migrations et à l'exploitation.
+- `POSTGRES_APP_PASSWORD` : mot de passe distinct du rôle `reunitool_app`, créé seulement lors de l'initialisation d'un nouveau volume.
+- `DATABASE_URL` : `postgresql://reunitool_app:<mot-de-passe-app-encode>@postgres:5432/reunitool_db`.
+- `DATABASE_ADMIN_URL` : URL de l'administrateur, uniquement transmise au service `migrate`. Encoder les caractères réservés des mots de passe dans les URL.
+- `STORAGE_DRIVER=s3`, endpoint, bucket, région et identifiants du stockage ; le bucket doit exister et les identifiants permettre les opérations nécessaires. Pour MinIO interne, utiliser `http://minio:9000`. Les identifiants root MinIO de cet exemple doivent être remplacés par une politique applicative limitée au bucket dans un hébergement exploité.
+- `N8N_MEETING_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`, `N8N_CALLBACK_SECRET` : endpoint et secrets partagés avec le workflow n8n.
+- `EXTENSION_ORIGINS` : origines exactes de l'extension distribuée ; `ALLOW_DEV_AUTH_BYPASS=false`.
 
-```
-                          Internet (HTTPS - Port 443)
-                                      │
-                                      ▼
-                        ┌──────────────────────────┐
-                        │   Caddy Reverse Proxy    │
-                        │ (Let's Encrypt / HSTS)   │
-                        └─────────────┬────────────┘
-                                      │ (Réseau interne Docker)
-                                      ▼
-                        ┌──────────────────────────┐
-                        │   REUNItool App (Node)   │
-                        │ (API Express + Vite SPA) │
-                        └───────┬──────────┬───────┘
-                                │          │
-                   PostgreSQL 17│          │S3 API
-                                ▼          ▼
-                     ┌───────────────┐ ┌───────────────┐
-                     │  PostgreSQL   │ │  MinIO / S3   │
-                     │  (RLS Actif)  │ │(Audio & Docs) │
-                     └───────────────┘ └───────────────┘
-                                ▲
-                                │ Webhook & Callbacks sécurisés
-                     ┌──────────┴──────────┐
-                     │ n8n Pipeline Engine │
-                     │  (Whisper & Gemini) │
-                     └─────────────────────┘
-```
+L'application reçoit une liste explicite de variables. Elle ne reçoit ni `POSTGRES_PASSWORD` ni `DATABASE_ADMIN_URL`. Le job de migration applique toutes les migrations, sans seed de démonstration, puis accorde les droits au rôle applicatif. Les fonctions SECURITY DEFINER servent uniquement à identifier un utilisateur ou le tenant d'un callback avant d'établir le contexte RLS ; leur propriétaire reste l'administrateur de migration.
 
----
+## Première installation
 
-## 2. Prérequis Serveur (VPS / Dédié)
-
-### Spécifications Minimales Recommandées
-* **OS :** Ubuntu 24.04 LTS ou Debian 12
-* **Processeur :** 2 à 4 vCPU
-* **Mémoire RAM :** 4 Go minimum (8 Go recommandés si n8n ou MinIO tournent sur la même machine)
-* **Stockage :** 80 Go SSD NVMe minimum (pour les enregistrements audio et la base de données)
-* **Nom de Domaine :** Un nom de domaine pointant vers l'IP du serveur (ex: `reunitool.ministere.gouv.fr`)
-
-### Configuration Pare-feu (UFW)
 ```bash
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-sudo ufw allow 22/tcp    # SSH
-sudo ufw allow 80/tcp    # HTTP (Let's Encrypt challenge)
-sudo ufw allow 443/tcp   # HTTPS
-sudo ufw enable
-```
-
----
-
-## 3. Installation des Dépendances Système
-
-Sur le serveur hôte :
-```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl git ca-certificates gnupg
-
-# Installation de Docker et du plugin Docker Compose
-sudo install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-sudo chmod a+r /etc/apt/keyrings/docker.gpg
-
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
-
----
-
-## 4. Déploiement de l'Application
-
-### Étape 1 : Cloner le Répertoire
-```bash
-git clone https://github.com/Louiscarlos2508/reunitoolv2.git /opt/reunitool
-cd /opt/reunitool
-```
-
-### Étape 2 : Configurer l'Environnement de Production
-Copiez le modèle d'environnement et renseignez les valeurs de production :
-```bash
-cp .env.production.example .env.production
-chmod 600 .env.production
-nano .env.production
-```
-
-**Variables critiques à vérifier :**
-* `DOMAIN_NAME` : Votre domaine exact (ex: `reunitool.ministere.gouv.fr`)
-* `PUBLIC_APP_URL` : Doit débuter par `https://`
-* `POSTGRES_PASSWORD` : Mot de passe fort (généré avec `openssl rand -base64 32`)
-* `STORAGE_ACCESS_KEY` & `STORAGE_SECRET_KEY` : Clés d'accès S3 ou MinIO
-* `N8N_WEBHOOK_SECRET` & `N8N_CALLBACK_SECRET` : Secrets partagés avec le serveur n8n
-* `EXTENSION_ORIGINS` : Identifiant officiel de l'extension Chrome déployée
-* `ALLOW_DEV_AUTH_BYPASS=false` : Impératif en production
-
-### Étape 3 : Démarrer la Pile Conteneurisée
-```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production config --quiet
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+docker compose -f docker-compose.prod.yml --env-file .env.production ps -a
+docker compose -f docker-compose.prod.yml --env-file .env.production logs migrate app
 ```
 
-### Étape 4 : Vérifier l'État des Services
+Le service `migrate` doit terminer avec le code zéro avant le démarrage de l'application. Aucun compte de démonstration n'est créé : l'inscription d'une organisation crée son administrateur. Avant utilisation, provisionner le bucket S3/MinIO et vérifier ses permissions. Le workflow n8n doit être installé et activé séparément : il ne fait pas partie de Compose.
+
+## Mise à jour et volumes existants
+
+Sauvegarder et vérifier une restauration avant migration. Les anciens volumes initialisés avec les migrations 001–003 et un seed ne sont pas réinitialisés par Docker. Créer le rôle applicatif dans la base existante une seule fois :
+
 ```bash
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f app
+docker compose -f docker-compose.prod.yml --env-file .env.production exec postgres sh /docker-entrypoint-initdb.d/01_app_role.sh
 ```
 
-L'API de santé est accessible localement via :
+Cette commande exige que `POSTGRES_APP_PASSWORD` soit déjà présent dans l'environnement du service PostgreSQL (recréer son conteneur après modification du fichier Compose, sans supprimer le volume). Si le rôle existe déjà, ne pas rejouer la création ; sa rotation relève de l'exploitation.
+
 ```bash
-curl http://localhost:3001/api/health
+docker compose -f docker-compose.prod.yml --env-file .env.production build
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 
----
+Le runner utilise un verrou PostgreSQL pour sérialiser les migrations concurrentes. Les migrations sont transactionnelles et suivies dans `schema_migrations`. L'application vérifie ce registre au démarrage sans exécuter de DDL. Une erreur de migration arrête la mise en service ; ne pas supprimer le registre pour contourner une erreur.
 
-## 5. Stratégie de Sauvegarde PostgreSQL
+## Vérification avant ouverture
 
-Un cron de sauvegarde quotidienne de la base de données doit être configuré :
 ```bash
-sudo mkdir -p /var/backups/reunitool
+curl --fail https://votre-domaine/api/health
+docker compose -f docker-compose.prod.yml --env-file .env.production exec app node -e "fetch('http://127.0.0.1:3001/api/health').then(async r => { console.log(r.status, await r.text()); process.exitCode = r.ok ? 0 : 1 })"
 ```
 
-Ajouter dans `crontab -e` :
-```cron
-0 2 * * * docker exec reunitool-postgres pg_dump -U reunitool reunitool_db | gzip > /var/backups/reunitool/reunitool_$(date +\%Y\%m\%d_\%H\%M\%S).sql.gz
-0 3 * * * find /var/backups/reunitool -type f -mtime +30 -delete
-```
+Le port 3001 n'est pas publié sur l'hôte. En production, `/api/health` retourne 503 si PostgreSQL est indisponible. Un 200 ne vérifie pas la disponibilité du bucket ou de n8n : valider une inscription, une connexion, un dépôt audio, un retraitement depuis S3 et un callback authentifié avec le workflow réel. Vérifier aussi qu'un utilisateur d'un autre tenant et un agent ne lisent pas une réunion confidentielle.
 
----
+La CI exécute ces contrats PostgreSQL sur une base jetable et teste le transfert des octets S3 vers un endpoint HTTP contrôlé. Elle ne prouve ni la configuration du fournisseur S3 réel, ni les credentials/traitements du workflow n8n déployé. Caddy exige un DNS correct et des ports accessibles pour obtenir les certificats TLS.
 
-## 6. Automatisation CI/CD (Mise à Jour lors d'un Merge sur `main`)
+## Livraison
 
-Le workflow GitHub Actions [`.github/workflows/cd-production.yml`](../.github/workflows/cd-production.yml) est déclenché à chaque merge d'une Pull Request sur la branche `main`.
-
-Pour lier le déploiement automatique à votre serveur :
-1. Créez un webhook sécurisé sur votre serveur (ou utilisez un runner GitHub auto-hébergé, ou un outil comme [webhook](https://github.com/adnanh/webhook)).
-2. Dans GitHub, accédez à **Settings $\rightarrow$ Secrets and variables $\rightarrow$ Actions**.
-3. Ajoutez le secret :
-   * `PROD_DEPLOY_WEBHOOK_URL` : URL HTTPS du webhook qui exécute `git pull && docker compose -f docker-compose.prod.yml up -d --build`.
-
-Dès qu'une PR est fusionnée sur `main`, la CI compile et vérifie le code, puis appelle votre webhook pour déployer la nouvelle version sans interruption de service.
-
+La CI vérifie `develop` et les PR ; le workflow CD vérifie et produit les artefacts sur `main`. Son webhook de déploiement est optionnel et doit être configuré côté hébergeur. Le succès de compilation ou du webhook ne constitue pas une vérification de disponibilité en production. Une mise à jour Compose peut interrompre le service ; aucune absence d'interruption n'est garantie.

@@ -15,13 +15,14 @@ RUN npm ci
 # Copy project files
 COPY tsconfig.json vite.config.ts index.html ./
 COPY src ./src
+COPY public ./public
 COPY server ./server
 COPY server.ts ./
 COPY scripts ./scripts
 COPY chrome-extension ./chrome-extension
 
 # Compile web client, server bundle, and chrome extension
-RUN npm run build:all
+RUN npm run build:all && npx esbuild scripts/migrate.ts --bundle --platform=node --target=node22 --outfile=dist/migrate.js --format=esm --packages=external
 
 # Stage 2: Production Minimal Runtime
 FROM node:22-alpine AS runner

@@ -1,3 +1,4 @@
+import { OfficialReportLockedError } from './errors';
 // server/db/fallback-store.ts
 import crypto from 'node:crypto';
 import type { IMeetingRepository } from './repository';
@@ -395,7 +396,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       }
 
       return {
-        id: r.external_meeting_id || r.id,
+        id: r.id,
         session_id: r.id,
         external_meeting_id: r.external_meeting_id || r.id,
         title: r.titre,
@@ -405,10 +406,17 @@ export class FallbackMeetingRepository implements IMeetingRepository {
         summary: cr?.synthese_executive || '',
         transcript: cr?.raw_transcription || '',
         decisions,
-        recommendations: [],
+        recommendations: Array.from(this.kanbanTasks.values()).filter(k => k.reunion_id === r.id)
+          .sort((a, b) => (a.ordre_affichage || 0) - (b.ordre_affichage || 0))
+          .map(k => ({ id: k.id, recommendation: k.titre, responsible: k.responsable_nom,
+            due_date: k.echeance, priority: k.priorite, status: k.statut === 'TERMINE' ? 'done' as const : 'todo' as const })),
+        statut: r.statut,
+        ordre_du_jour: r.ordre_du_jour,
+        document_template_id: r.document_template_id,
+        compte_rendu_version: cr?.version,
         confidential: r.is_confidentiel,
         status: statusMap[r.statut] || 'processing',
-        document_url: cr?.gdoc_url,
+        document_url: cr?.gdoc_url || cr?.docx_storage_url,
         created_at: r.created_at,
         source: r.source as any,
         capture_mode: 'audio',
@@ -452,7 +460,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   async saveN8nCallbackData(
     sessionId: string,
     payload: N8nCallbackPayload
-  ): Promise<{ success: boolean; reunionId: string }> {
+  ): Promise<{ success: boolean; reunionId: string; orgId: string }> {
     let reunion: DbReunion | undefined;
     for (const r of this.reunions.values()) {
       if (r.id === sessionId || r.external_meeting_id === sessionId) {
@@ -465,11 +473,13 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       throw new Error(`Session ID inconnu : ${sessionId}`);
     }
 
+    if (reunion.statut === 'VALIDE' || this.comptesRendus.get(reunion.id)?.date_validation) throw new OfficialReportLockedError();
+
     if (payload.status === 'FAILED') {
       reunion.statut = 'ECHEC_IA';
       reunion.processing_error = payload.error || 'Échec du traitement n8n';
       reunion.updated_at = new Date().toISOString();
-      return { success: false, reunionId: reunion.id };
+      return { success: false, reunionId: reunion.id, orgId: reunion.organisation_id };
     }
 
     reunion.statut = 'A_REVISER';
@@ -536,7 +546,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       });
     });
 
-    return { success: true, reunionId: reunion.id };
+    return { success: true, reunionId: reunion.id, orgId: reunion.organisation_id };
   }
 
   async updateCompteRendu(
@@ -550,6 +560,9 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       lockOfficial?: boolean;
     }
   ): Promise<DbCompteRendu> {
+    const details = await this.getReunion(context, reunionId);
+    if (!details || details.reunion.id !== reunionId) throw new Error('Réunion introuvable');
+    if (details.reunion.statut === 'VALIDE' || details.compte_rendu?.date_validation) throw new OfficialReportLockedError();
     let cr = this.comptesRendus.get(reunionId);
     if (!cr) {
       cr = {

@@ -12,14 +12,30 @@ services:
       dockerfile: Dockerfile
     container_name: reunitool-app
     restart: unless-stopped
-    env_file:
-      - .env.production
     environment:
-      - PORT=3001
-      - NODE_ENV=production
+      NODE_ENV: production
+      PORT: 3001
+      DATA_DIR: /app/data
+      DATABASE_URL: ${DATABASE_URL:?Unprivileged application database URL required}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Public HTTPS URL required}
+      ALLOW_DEV_AUTH_BYPASS: "false"
+      STORAGE_DRIVER: s3
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?Storage bucket required}
+      STORAGE_REGION: ${STORAGE_REGION:-eu-west-3}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?Storage access key required}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?Storage secret key required}
+      STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-true}
+      N8N_MEETING_WEBHOOK_URL: ${N8N_MEETING_WEBHOOK_URL:?n8n webhook required}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:?n8n intake secret required}
+      N8N_CALLBACK_SECRET: ${N8N_CALLBACK_SECRET:?n8n callback secret required}
+      N8N_TIMEOUT_MS: ${N8N_TIMEOUT_MS:-600000}
+      EXTENSION_ORIGINS: ${EXTENSION_ORIGINS:?Exact extension origins required}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-300}
+      MAX_BATCH_MB: ${MAX_BATCH_MB:-25}
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - app_data:/app/data
     networks:
@@ -31,6 +47,23 @@ services:
       retries: 3
       start_period: 15s
 
+  # Schema migrations run once per release under separate administrative credentials.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    command: ["node", "dist/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?Migration administrator URL required}
+      DATABASE_APP_USER: reunitool_app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - reunitool-net
+
   # 2. Canonical Database: PostgreSQL 17 with Row-Level Security (RLS)
   postgres:
     image: postgres:17-alpine
@@ -40,12 +73,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-reunitool}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Database password required}
       POSTGRES_DB: ${POSTGRES_DB:-reunitool_db}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Application database password required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./db/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
-      - ./db/migrations/002_rls_policies.sql:/docker-entrypoint-initdb.d/02_rls.sql:ro
-      - ./db/migrations/003_indexes.sql:/docker-entrypoint-initdb.d/03_indexes.sql:ro
-      - ./db/seed.sql:/docker-entrypoint-initdb.d/04_seed.sql:ro
+      - ./scripts/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/01_app_role.sh:ro
     networks:
       - reunitool-net
     healthcheck:
@@ -79,6 +110,8 @@ services:
     image: caddy:2.9-alpine
     container_name: reunitool-caddy
     restart: unless-stopped
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?Public domain required}
     ports:
       - "80:80"
       - "443:443"
@@ -87,7 +120,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     networks:
       - reunitool-net
 

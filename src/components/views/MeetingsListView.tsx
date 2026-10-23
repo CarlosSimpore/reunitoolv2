@@ -48,7 +48,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
     // Status
     if (statusFilter !== 'all') {
       const canonical = m.statut || m.status;
-      if (statusFilter === 'valide' && canonical !== 'VALIDE' && canonical !== 'completed') return false;
+      if (statusFilter === 'valide' && canonical !== 'VALIDE') return false;
       if (statusFilter === 'a_reviser' && canonical !== 'A_REVISER') return false;
       if (
         statusFilter === 'en_cours' &&
@@ -109,7 +109,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
   };
 
   const renderSourceBadge = (meeting: Meeting) => {
-    let label = 'Enregistrement audio';
+    let label = 'Source non renseignée';
     if (meeting.source === 'imported_audio') {
       label = 'Audio importé';
     } else if (meeting.source === 'transcript_import') {
@@ -156,6 +156,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
             <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
             <input
               type="text"
+              aria-label="Rechercher les réunions par titre, résumé ou participant"
               placeholder="Rechercher par titre, résumé ou participant..."
               value={search}
               onChange={e => setSearch(e.target.value)}
@@ -165,6 +166,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
 
           {/* Platform select */}
           <select
+            aria-label="Filtrer par plateforme"
             value={platformFilter}
             onChange={e => setPlatformFilter(e.target.value)}
             className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
@@ -179,6 +181,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
 
           {/* Status select */}
           <select
+            aria-label="Filtrer par statut"
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
             className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
@@ -193,6 +196,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
 
           {/* Confidential select */}
           <select
+            aria-label="Filtrer par confidentialité"
             value={confidentialFilter}
             onChange={e => setConfidentialFilter(e.target.value)}
             className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
@@ -225,7 +229,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
             onClick={() => setStatusFilter(statusFilter === 'valide' ? 'all' : 'valide')}
             className={`px-2.5 py-1 rounded-md font-medium transition-colors ${statusFilter === 'valide' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold border border-emerald-300 dark:border-emerald-800' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'}`}
           >
-            Validées ({meetings.filter(m => (m.statut || m.status) === 'VALIDE' || m.status === 'completed').length})
+            Validées ({meetings.filter(m => (m.statut || m.status) === 'VALIDE').length})
           </button>
           <button
             type="button"
@@ -261,8 +265,7 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
                 filteredMeetings.map(meeting => (
                   <tr
                     key={meeting.id}
-                    onClick={() => onSelectMeeting(meeting.id)}
-                    className="hover:bg-neutral-50 dark:hover:bg-neutral-800/40 cursor-pointer transition-colors group"
+                    className="hover:bg-neutral-50 dark:hover:bg-neutral-800/40 transition-colors group"
                   >
                     {/* Meeting Title & summary snippet */}
                     <td className="py-3.5 px-5 min-w-[260px] max-w-md">
@@ -272,9 +275,9 @@ export const MeetingsListView: React.FC<MeetingsListViewProps> = ({
                             <Lock className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                           </span>
                         )}
-                        <span className="font-semibold text-neutral-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                        <button type="button" className="workspace-table-link" onClick={() => onSelectMeeting(meeting.id)} aria-label={`Ouvrir le dossier ${meeting.title}`}>
                           {meeting.title}
-                        </span>
+                        </button>
                       </div>
                       <p className="text-[11px] text-neutral-400 truncate mt-0.5 max-w-sm">
                         {meeting.summary}

@@ -129,6 +129,8 @@ export interface Meeting {
   recording_url?: string;
   source?: MeetingSource;
   capture_mode?: CaptureMode;
+  /** Server-provided document revision; never inferred from the list position. */
+  compte_rendu_version?: number;
   /** Canonical business status */
   statut?: CanonicalMeetingStatus | string;
   ordre_du_jour?: string;
@@ -198,8 +200,9 @@ export function getMeetingStatusLabel(status: string | undefined): string {
     case 'EN_VALIDATION':
       return 'En validation';
     case 'VALIDE':
-    case 'completed':
       return 'Validé';
+    case 'completed':
+      return 'Prêt à relire';
     case 'ARCHIVE':
       return 'Archivé';
     case 'ECHEC_IA':
@@ -213,9 +216,9 @@ export function getMeetingStatusLabel(status: string | undefined): string {
 export function getMeetingStatusBadgeClass(status: string | undefined): string {
   switch (status) {
     case 'VALIDE':
-    case 'completed':
       return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
     case 'A_REVISER':
+    case 'completed':
       return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
     case 'EN_VALIDATION':
       return 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800';

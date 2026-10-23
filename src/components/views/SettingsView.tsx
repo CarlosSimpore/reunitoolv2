@@ -62,6 +62,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onNavigateToExtension,
   defaultTab = 'profile'
 }) => {
+  const isDemoMode = import.meta.env.VITE_DATA_MODE === 'demo';
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSection>(defaultTab);
 
   // Audit logs state
@@ -69,15 +71,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
 
   const fetchAuditLogs = async () => {
+    if (isDemoMode) return;
+    setSettingsError(null);
     setIsLoadingAudit(true);
     try {
       const res = await fetch('/api/audit?limit=50', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setAuditLogs(data.events || []);
-      }
+      } else { throw new Error('Le journal n’a pas pu être chargé.'); }
     } catch (e) {
-      console.error(e);
+      setSettingsError(e instanceof Error ? e.message : 'Le chargement a échoué.');
     } finally {
       setIsLoadingAudit(false);
     }
@@ -85,8 +89,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Profile data from authenticated session
   const userName = user ? `${user.prenom} ${user.nom}` : 'Utilisateur Connecté';
-  const userEmail = user?.email || 'agent@reunitool.gouv.fr';
-  const orgName = user?.organisation_nom || user?.organisation_id || 'Organisation Ministérielle';
+  const userEmail = user?.email || 'Non renseigné';
+  const orgName = user?.organisation_nom || user?.organisation_id || 'Organisation non renseignée';
   const userRole = user?.role || 'agent';
 
   const formatRole = (r: string) => {
@@ -110,15 +114,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [templateMessage, setTemplateMessage] = useState<string | null>(null);
 
   const fetchTemplates = async () => {
+    if (isDemoMode) return;
+    setSettingsError(null);
     setIsLoadingTemplates(true);
     try {
       const res = await fetch('/api/templates', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setTemplatesList(data.templates || []);
-      }
+      } else { throw new Error('Les modèles n’ont pas pu être chargés.'); }
     } catch (e) {
-      console.error(e);
+      setSettingsError(e instanceof Error ? e.message : 'Le chargement a échoué.');
     } finally {
       setIsLoadingTemplates(false);
     }
@@ -126,6 +132,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleCreateTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemoMode) { setSettingsError('La gestion de votre organisation est disponible dans votre espace connecté.'); return; }
     if (!newTemplateNom.trim()) return;
     setIsCreatingTemplate(true);
     setTemplateMessage(null);
@@ -176,15 +183,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [structureMessage, setStructureMessage] = useState<string | null>(null);
 
   const fetchStructures = async () => {
+    if (isDemoMode) return;
+    setSettingsError(null);
     setIsLoadingStructures(true);
     try {
       const res = await fetch('/api/structures', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setStructuresList(data.structures || []);
-      }
+      } else { throw new Error('Les structures n’ont pas pu être chargées.'); }
     } catch (e) {
-      console.error(e);
+      setSettingsError(e instanceof Error ? e.message : 'Le chargement a échoué.');
     } finally {
       setIsLoadingStructures(false);
     }
@@ -192,6 +201,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleCreateStructure = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemoMode) { setSettingsError('La gestion de votre organisation est disponible dans votre espace connecté.'); return; }
     if (!newStructureNom.trim()) return;
     setIsCreatingStructure(true);
     setStructureMessage(null);
@@ -236,15 +246,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [userActionMessage, setUserActionMessage] = useState<string | null>(null);
 
   const fetchUsers = async () => {
+    if (isDemoMode) return;
+    setSettingsError(null);
     setIsLoadingUsers(true);
     try {
       const res = await fetch('/api/users', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setUsersList(data.users || []);
-      }
+      } else { throw new Error('Les utilisateurs n’ont pas pu être chargés.'); }
     } catch (e) {
-      console.error(e);
+      setSettingsError(e instanceof Error ? e.message : 'Le chargement a échoué.');
     } finally {
       setIsLoadingUsers(false);
     }
@@ -252,6 +264,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemoMode) { setSettingsError('La gestion de votre organisation est disponible dans votre espace connecté.'); return; }
     if (!newUserEmail || !newUserPassword || !newUserNom) return;
     setIsCreatingUser(true);
     setUserActionMessage(null);
@@ -289,6 +302,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleToggleUserStatus = async (userId: string, currentStatus: boolean) => {
+    if (isDemoMode) return;
     try {
       const res = await fetch(`/api/users/${userId}/status`, {
         method: 'PATCH',
@@ -300,7 +314,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         fetchUsers();
       }
     } catch (e) {
-      console.error(e);
+      setSettingsError(e instanceof Error ? e.message : 'Le chargement a échoué.');
     }
   };
 
@@ -320,33 +334,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   }, [activeSection]);
 
-  // Client-side preferences persisted in localStorage
-  const [language, setLanguage] = useState(() => {
-    try {
-      return localStorage.getItem('reunitool_pref_lang') || 'fr';
-    } catch {
-      return 'fr';
-    }
-  });
-
-  const [autoOpen, setAutoOpen] = useState(() => {
-    try {
-      return localStorage.getItem('reunitool_pref_auto_open') === 'true';
-    } catch {
-      return true;
-    }
-  });
-
-  const [audioOnly, setAudioOnly] = useState(() => {
-    try {
-      return localStorage.getItem('reunitool_pref_audio_only') !== 'false';
-    } catch {
-      return true;
-    }
-  });
-
-  const [prefSavedMessage, setPrefSavedMessage] = useState(false);
-
   // Chrome Extension state
   const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const [isAutoSyncing, setIsAutoSyncing] = useState<boolean>(false);
@@ -363,6 +350,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [healthState, setHealthState] = useState<HealthFetchState>({ status: 'loading' });
 
   const fetchHealth = async () => {
+    if (isDemoMode) return;
+    setSettingsError(null);
     try {
       setHealthState({ status: 'loading' });
       const res = await fetch('/api/health');
@@ -378,25 +367,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   useEffect(() => {
-    if (activeSection === 'integrations') {
+    if (!isDemoMode && activeSection === 'integrations') {
       fetchHealth();
       checkExtensionStatus().then(setExtStatus);
     }
   }, [activeSection]);
 
   const handleConnectExtension = async () => {
-    setIsAutoSyncing(true);
-    const res = await connectExtensionWithOneClick();
-    if (res.success) {
-      const updated = await checkExtensionStatus();
-      setExtStatus(updated);
-    } else {
-      alert(res.error || 'Erreur lors de la connexion de l’extension');
-    }
-    setIsAutoSyncing(false);
+    setIsAutoSyncing(true); setSettingsError(null);
+    try {
+      const result = await connectExtensionWithOneClick();
+      if (!result.success) throw new Error(result.error || 'La connexion de l’extension a échoué.');
+      setExtStatus(await checkExtensionStatus());
+    } catch (error) { setSettingsError(error instanceof Error ? error.message : 'La connexion de l’extension a échoué.'); }
+    finally { setIsAutoSyncing(false); }
   };
 
   const fetchNewPairingCode = async () => {
+    if (isDemoMode) return;
+    setSettingsError(null);
     setIsGeneratingCode(true);
     setGenerateError(null);
     try {
@@ -417,26 +406,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const copyToken = () => {
     if (pairingCode) {
-      navigator.clipboard.writeText(pairingCode);
-      setCopiedToken(true);
-      setTimeout(() => setCopiedToken(false), 2000);
+      navigator.clipboard.writeText(pairingCode).then(() => { setCopiedToken(true); setTimeout(() => setCopiedToken(false), 2000); }).catch(() => setSettingsError('La copie du code a échoué. Sélectionnez-le pour le copier.'));
     }
   };
-
-  const handleSaveCapturePrefs = (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      localStorage.setItem('reunitool_pref_lang', language);
-      localStorage.setItem('reunitool_pref_auto_open', String(autoOpen));
-      localStorage.setItem('reunitool_pref_audio_only', String(audioOnly));
-      setPrefSavedMessage(true);
-      setTimeout(() => setPrefSavedMessage(false), 2000);
-    } catch (err) {
-      console.warn('Storage unavailable', err);
-    }
-  };
-
-  const isDemoMode = typeof import.meta !== 'undefined' && import.meta.env?.VITE_DATA_MODE === 'demo';
 
   return (
     <div className="p-6 sm:p-8 max-w-4xl mx-auto space-y-8 animate-in fade-in duration-200">
@@ -445,10 +417,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           Paramètres
         </h1>
         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-          Gérez votre profil, vos préférences locales de capture et consultez la santé réelle des intégrations.
+          Votre profil, votre organisation et les services utiles à vos séances.
         </p>
       </div>
 
+      {isDemoMode && <p className="workspace-notice">Espace de démonstration · La gestion des utilisateurs, des modèles et des intégrations est disponible dans votre espace connecté.</p>}
+      {settingsError && <p className="workspace-error" role="alert">{settingsError}</p>}
       {/* Tabs */}
       <div className="flex border-b border-neutral-200 dark:border-neutral-800 gap-6 text-xs font-medium overflow-x-auto">
         {[
@@ -513,10 +487,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
             <div>
-              <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+              <label htmlFor="settings-field-1" className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
                 Nom complet
               </label>
-              <input
+              <input id="settings-field-1"
                 readOnly
                 type="text"
                 value={userName}
@@ -525,10 +499,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+              <label htmlFor="settings-field-2" className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
                 Adresse email
               </label>
-              <input
+              <input id="settings-field-2"
                 readOnly
                 type="email"
                 value={userEmail}
@@ -538,10 +512,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {user?.structure_nom && (
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+                <label htmlFor="settings-field-3" className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
                   Direction / Structure de rattachement
                 </label>
-                <input
+                <input id="settings-field-3"
                   readOnly
                   type="text"
                   value={user.structure_nom}
@@ -553,73 +527,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="pt-2 flex items-center gap-2 text-xs text-neutral-500">
             <Info className="w-4 h-4 text-neutral-400 shrink-0" />
-            <span>L'édition de profil utilisateur sera synchronisée avec l'annuaire ministériel (SSO).</span>
+            <span>Pour modifier votre identité ou vos accès, contactez l’administrateur de votre organisation.</span>
           </div>
 
-          <form onSubmit={handleSaveCapturePrefs} className="pt-4 border-t border-neutral-100 dark:border-neutral-800 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-neutral-900 dark:text-white uppercase tracking-wider">
-                Préférences locales de capture
-              </h3>
-              {prefSavedMessage && (
-                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                  Préférences enregistrées
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-4 text-xs">
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                  Langue de transcription préférée
-                </label>
-                <select
-                  value={language}
-                  onChange={e => setLanguage(e.target.value)}
-                  className="w-full sm:w-64 h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
-                >
-                  <option value="fr">Français (France / Afrique de l'Ouest)</option>
-                  <option value="en">English (US / UK)</option>
-                  <option value="auto">Détection automatique</option>
-                </select>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={autoOpen}
-                    onChange={e => setAutoOpen(e.target.checked)}
-                    className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span className="text-neutral-700 dark:text-neutral-300">
-                    Ouvrir automatiquement le détail de la séance après enregistrement
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={audioOnly}
-                    onChange={e => setAudioOnly(e.target.checked)}
-                    className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span className="text-neutral-700 dark:text-neutral-300">
-                    Capture audio souveraine (Opus 64 kbps optimisé pour Whisper)
-                  </span>
-                </label>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
-              >
-                Enregistrer les préférences
-              </button>
-            </div>
-          </form>
+          <p className="workspace-notice">Les options de source audio et de capture se choisissent au démarrage de chaque enregistrement.</p>
         </div>
       )}
 
@@ -631,16 +542,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Organisation & Périmètre
             </h2>
             <span className="text-[11px] font-mono text-neutral-400 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded">
-              Multi-tenant RLS
+              Votre organisation
             </span>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
+              <label htmlFor="settings-field-4" className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1">
                 Nom de l'organisation
               </label>
-              <input
+              <input id="settings-field-4"
                 readOnly
                 type="text"
                 value={orgName}
@@ -714,10 +625,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-5" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Nom de la direction / structure
                 </label>
-                <input
+                <input id="settings-field-5"
                   type="text"
                   placeholder="Ex : Direction des Systèmes d'Information"
                   value={newStructureNom}
@@ -728,10 +639,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-6" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Sigle / Acronyme
                 </label>
-                <input
+                <input id="settings-field-6"
                   type="text"
                   placeholder="Ex : DSI"
                   value={newStructureSigle}
@@ -741,10 +652,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div className="sm:col-span-3">
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-7" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Description / Missions du pôle (facultatif)
                 </label>
-                <input
+                <input id="settings-field-7"
                   type="text"
                   placeholder="Périmètre d'action, rattachement hiérarchique..."
                   value={newStructureDesc}
@@ -813,8 +724,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
+      {activeSection === 'integrations' && isDemoMode && <div className="workspace-empty"><h3>Découvrez le parcours avec des données fictives.</h3><p>Les connexions à l’extension et aux services externes se configurent dans votre espace réel.</p><button type="button" className="workspace-toolbar-button" onClick={() => { localStorage.removeItem('reunitool_demo_action_statuses'); onResetData(); }}>Réinitialiser les dossiers de démonstration</button></div>}
       {/* Truthful Integrations Section */}
-      {activeSection === 'integrations' && (
+      {activeSection === 'integrations' && !isDemoMode && (
         <div className="space-y-5">
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
@@ -823,7 +735,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Santé des services & Intégrations
                 </h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                  Statuts réels vérifiés dynamiquement via <code className="font-mono text-[10px] bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded">GET /api/health</code>.
+                  Disponibilité des services signalée par le serveur de votre espace.
                 </p>
               </div>
               <button
@@ -843,7 +755,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Server className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                      Backend REUNItool
+                      Service REUNItool
                     </span>
                   </div>
                   {healthState.status === 'loading' ? (
@@ -859,7 +771,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Serveur proxy Express, validation binaire des flux audio et gestion des sessions.
+                  Accès à vos dossiers, aux enregistrements et aux comptes rendus.
                 </p>
               </div>
 
@@ -869,7 +781,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Database className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                      PostgreSQL (RLS)
+                      Stockage des dossiers
                     </span>
                   </div>
                   {healthState.status === 'loading' ? (
@@ -880,7 +792,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </span>
                   ) : healthState.status === 'success' && healthState.data.database === 'fallback' ? (
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                      Fallback développement
+                      Stockage de développement
                     </span>
                   ) : (
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
@@ -890,8 +802,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <p className="text-[11px] text-neutral-500">
                   {healthState.status === 'success' && healthState.data.database === 'fallback'
-                    ? 'DATABASE_URL non configuré ; le système utilise le stockage local de développement.'
-                    : 'Base relationnelle souveraine avec politiques Row Level Security multi-tenant.'}
+                    ? 'Cet espace utilise un stockage local de développement.'
+                    : 'Conservation des dossiers de votre organisation.'}
                 </p>
               </div>
 
@@ -901,7 +813,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Puzzle className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                      Pipeline n8n
+                      Préparation des comptes rendus
                     </span>
                   </div>
                   {healthState.status === 'loading' ? (
@@ -917,14 +829,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Webhook intake de transmission des fichiers audio vers Whisper et le modèle de synthèse.
+                  Transcription et préparation du projet de compte rendu à partir de vos sources.
                 </p>
-                {healthState.status === 'success' && !healthState.data.callback_secret_configured && (
-                  <div className="flex items-center gap-1.5 text-[10px] text-amber-600 dark:text-amber-400">
-                    <AlertTriangle className="w-3 h-3 shrink-0" />
-                    <span>Secret de callback webhook non configuré dans l'environnement</span>
-                  </div>
-                )}
+
               </div>
 
               {/* 4. Chrome Extension */}
@@ -937,7 +844,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </span>
                   </div>
                   <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                    Jumelage disponible
+                    {extStatus?.paired ? 'Connectée' : extStatus?.installed ? 'À connecter' : 'Non détectée'}
                   </span>
                 </div>
                 <p className="text-[11px] text-neutral-500">
@@ -955,11 +862,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </span>
                   </div>
                   <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
-                    Géré par n8n
+                    Selon votre configuration
                   </span>
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  La création des Google Docs et l'export DOCX sont exécutés directement par le workflow d'automatisation n8n sans dépendance OAuth côté client.
+                  Les liens vers les documents générés apparaissent dans chaque dossier lorsqu’ils sont disponibles.
                 </p>
               </div>
             </div>
@@ -1010,7 +917,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </a>
                 ) : (
                   <span className="text-[11px] text-neutral-400 italic">
-                    Web Store URL non configurée
+                    Installation disponible auprès de votre administrateur
                   </span>
                 )}
               </div>
@@ -1030,7 +937,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="mt-3 p-3.5 rounded-lg bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700/60 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-neutral-600 dark:text-neutral-300">
-                      Code temporaire (10 minutes) en cas d'utilisation hors-ligne ou sur poste restreint :
+                      Code temporaire pour connecter l’extension sur un poste restreint :
                     </span>
                     <button
                       type="button"
@@ -1049,7 +956,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <input
                         readOnly
                         type="text"
-                        value={pairingCode}
+                        aria-label="Code de connexion temporaire de l’extension" value={pairingCode}
                         className="w-full h-8 px-2 text-xs rounded border border-neutral-200 dark:border-neutral-700 font-mono font-bold tracking-widest bg-white dark:bg-neutral-900"
                       />
                       <button
@@ -1128,10 +1035,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-8" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Nom du gabarit
                 </label>
-                <input
+                <input id="settings-field-8"
                   type="text"
                   placeholder="Ex : Réunion de Cabinet Hebdomadaire"
                   value={newTemplateNom}
@@ -1142,10 +1049,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-9" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Type de séance
                 </label>
-                <input
+                <input id="settings-field-9"
                   type="text"
                   placeholder="Ex : Cabinet, CODIR, Bilatérale..."
                   value={newTemplateType}
@@ -1156,10 +1063,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+              <label htmlFor="settings-field-10" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                 Structure Markdown par défaut
               </label>
-              <textarea
+              <textarea id="settings-field-10"
                 rows={4}
                 value={newTemplateMd}
                 onChange={e => setNewTemplateMd(e.target.value)}
@@ -1257,10 +1164,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-11" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Nom
                 </label>
-                <input
+                <input id="settings-field-11"
                   type="text"
                   placeholder="Dupont"
                   value={newUserNom}
@@ -1271,10 +1178,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-12" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Prénom
                 </label>
-                <input
+                <input id="settings-field-12"
                   type="text"
                   placeholder="Jean"
                   value={newUserPrenom}
@@ -1284,10 +1191,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-13" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Adresse email
                 </label>
-                <input
+                <input id="settings-field-13"
                   type="email"
                   placeholder="jean.dupont@reunitool.gouv.fr"
                   value={newUserEmail}
@@ -1298,10 +1205,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-14" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Rôle ministériel
                 </label>
-                <select
+                <select id="settings-field-14"
                   value={newUserRole}
                   onChange={e => setNewUserRole(e.target.value)}
                   className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
@@ -1314,10 +1221,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-15" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Direction / Structure de rattachement
                 </label>
-                <select
+                <select id="settings-field-15"
                   value={newUserStructureId}
                   onChange={e => setNewUserStructureId(e.target.value)}
                   className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
@@ -1332,10 +1239,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="settings-field-16" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Mot de passe temporaire (min 8 car.)
                 </label>
-                <input
+                <input id="settings-field-16"
                   type="password"
                   placeholder="••••••••"
                   value={newUserPassword}
@@ -1414,34 +1321,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
                   <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Posture de Sécurité & Conformité
+                  Accès et traçabilité
                 </h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                  Garanties d'intégrité, chiffrement souverain et isolation cryptographique multi-tenant.
+                  Votre rôle et votre organisation définissent votre périmètre de travail.
                 </p>
               </div>
               <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                RLS Actif & Vérifié
+                {formatRole(userRole)}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-              <div className="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-1">
-                <p className="text-[11px] font-medium text-neutral-500">Isolation des données</p>
-                <p className="text-xs font-semibold text-neutral-900 dark:text-white">PostgreSQL RLS strict</p>
-                <p className="text-[10px] text-neutral-400">Cloisonnement au niveau base par organisation_id</p>
-              </div>
-              <div className="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-1">
-                <p className="text-[11px] font-medium text-neutral-500">Chiffrement des mots de passe</p>
-                <p className="text-xs font-semibold text-neutral-900 dark:text-white">Argon2id v19</p>
-                <p className="text-[10px] text-neutral-400">m=64Mo, t=3 passes, p=4 parallélisme</p>
-              </div>
-              <div className="p-3.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-950/40 space-y-1">
-                <p className="text-[11px] font-medium text-neutral-500">Authentification API</p>
-                <p className="text-xs font-semibold text-neutral-900 dark:text-white">Cookie HttpOnly / SHA-256</p>
-                <p className="text-[10px] text-neutral-400">Zéro token d'accès stocké en clair</p>
-              </div>
-            </div>
+            <div className="workspace-notice">Les événements disponibles ci-dessous permettent de retrouver les modifications et les validations enregistrées par le serveur.</div>
           </div>
 
           {/* Audit Trail */}
@@ -1449,7 +1340,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                  Journal d'audit ministériel ({auditLogs.length})
+                  Historique de l’organisation ({auditLogs.length})
                 </h3>
                 <p className="text-xs text-neutral-500 mt-0.5">
                   Traçabilité des actions, validations officielles et modifications de comptes rendus.
@@ -1467,7 +1358,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {isLoadingAudit ? (
               <p className="text-xs text-neutral-400 py-6 text-center">Chargement du journal d'audit...</p>
-            ) : auditLogs.length === 0 ? (
+            ) : settingsError ? <p className="workspace-notice">L’historique n’est pas disponible actuellement. Réessayez avec le bouton Actualiser.</p> : auditLogs.length === 0 ? (
               <p className="text-xs text-neutral-400 py-6 text-center">Aucun événement d'audit enregistré.</p>
             ) : (
               <div className="divide-y divide-neutral-100 dark:divide-neutral-800 text-xs">
