@@ -138,7 +138,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             <div className="hero-actions">
               <a href="#demonstration" className="public-button primary">
                 <Play size={15} fill="currentColor" />
-                Parcourir une séance
+                Voir une séance en action
               </a>
               <button
                 type="button"
@@ -287,19 +287,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             <div>
               <span className="eyebrow">01 / ESSAYEZ LE PARCOURS</span>
               <h2 id="demo-title">
-                Une séance.
+                De l’échange
                 <br />
-                <em>Un fil qui ne se perd plus.</em>
+                <em>à l’action.</em>
               </h2>
             </div>
             <p>
-              Retrouvez l’échange, amendez le compte rendu, validez une version
-              puis attribuez les actions. Le dossier répond à vos choix.
+              Une décision à relire. Une action à suivre.
+              Prenez la main dans cet exemple.
             </p>
           </div>
           <SessionDemo />
           <p className="demo-disclosure">
-            Démonstration simplifiée des usages de REUNItool. Les modifications
+            Exemple interactif de REUNItool. Les modifications
             restent dans cette page ; aucun enregistrement réel n’est effectué.
           </p>
         </section>

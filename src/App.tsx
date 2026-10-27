@@ -20,7 +20,6 @@ import { ShareMeetingModal } from "./components/modals/ShareMeetingModal";
 import { Brand } from "./components/public/Brand";
 import { meetingRepository } from "./services/meeting-repository";
 import { Meeting } from "./types/meeting";
-import { UPCOMING_MEETINGS } from "./services/demo-data";
 
 const isDemoMode =
   typeof import.meta !== "undefined" &&
@@ -425,9 +424,7 @@ export default function App() {
               {currentTab === "home" && (
                 <DashboardView
                   meetings={meetings}
-                  upcomingMeetings={isDemoMode ? UPCOMING_MEETINGS : []}
                   onSelectMeeting={handleSelectMeeting}
-                  onStartRecord={() => setIsRecordOpen(true)}
                   onNavigateToMeetings={() => setCurrentTab("meetings")}
                   onNavigateToActions={() => setCurrentTab("actions")}
                   onNavigateToDocuments={() => setCurrentTab("documents")}
