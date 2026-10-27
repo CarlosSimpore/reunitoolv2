@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { mutateWorkspaceJson } from '../../lib/workspace-mutations';
+import { filterTranscript, timestampSeconds } from '../../lib/transcript';
 import { meetingRepository } from '../../services/meeting-repository';
 import {
   ArrowLeft,
@@ -105,7 +106,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   const [transcriptSearch, setTranscriptSearch] = useState('');
   const [speakerFilter, setSpeakerFilter] = useState<string>('all');
   const [copiedDecisionId, setCopiedDecisionId] = useState<string | null>(null);
-  const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(meeting.compte_rendu_version ?? null);
+  const [copiedTranscriptIndex, setCopiedTranscriptIndex] = useState<number | null>(null);
 
   // Attachments and Document Template State
   const [meetingFiles, setMeetingFiles] = useState<any[]>(meeting.files || []);
@@ -126,29 +127,20 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
   // Compte Rendu Editor & Versions
   const [isEditingCr, setIsEditingCr] = useState(false);
   const [crSummary, setCrSummary] = useState(meeting.executive_summary || meeting.summary || '');
-  const [crVersion, setCrVersion] = useState<number | null>(null);
+  const [crVersion, setCrVersion] = useState<number | null>(meeting.compte_rendu_version ?? null);
   const savedCr = useRef(meeting.executive_summary || meeting.summary || '');
   const savedAgenda = useRef(meeting.ordre_du_jour || '');
   const [isOfficialLocked, setIsOfficialLocked] = useState(meeting.statut === 'VALIDE');
   const [isSavingCr, setIsSavingCr] = useState(false);
-  const [showSplitView, setShowSplitView] = useState(false);
+  const [showSplitView, setShowSplitView] = useState(Boolean(meeting.transcript?.trim() || meeting.transcript_segments?.some(segment => segment.text?.trim())));
 
   // Audio player ref & seeking
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const seekToTimestamp = (timestampOrSeconds: string | number) => {
     if (!audioRef.current) return;
-    let sec = 0;
-    if (typeof timestampOrSeconds === 'number') {
-      sec = timestampOrSeconds;
-    } else {
-      const parts = String(timestampOrSeconds).trim().split(':').map(Number);
-      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-        sec = parts[0] * 60 + parts[1];
-      } else if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
-        sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
-      }
-    }
+    const sec = timestampSeconds(timestampOrSeconds);
+    if (sec === null) return;
     audioRef.current.currentTime = sec;
     audioRef.current.play().catch(() => {});
   };
@@ -393,7 +385,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
       return false;
     }
     if (transcriptSearch.trim()) {
-      const q = transcriptSearch.toLowerCase();
+      const q = transcriptSearch.trim().toLocaleLowerCase('fr');
       const matchText = segment.text.toLowerCase().includes(q);
       const matchSpeaker = Boolean(segment.speaker && segment.speaker.toLowerCase().includes(q));
       return matchText || matchSpeaker;
@@ -931,7 +923,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                       ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800 font-semibold'
                       : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
                   }`}
-                  title="Afficher la transcription synchronisée en vis-à-vis"
+                  title="Afficher la transcription à côté du compte rendu"
                 >
                   <Columns className="w-3.5 h-3.5" />
                   <span>{showSplitView ? 'Vue standard' : 'Vue bicolonne'}</span>
@@ -986,7 +978,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-neutral-500 uppercase tracking-wider flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>Compte Rendu / Synthèse officielle</span>
+                    <span>{isOfficialLocked ? 'Compte rendu validé' : 'Projet de compte rendu'}</span>
                   </div>
                   {isEditingCr ? (
                     <textarea
@@ -1008,9 +1000,9 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                   <div className="flex items-center justify-between">
                     <div className="text-xs font-semibold text-neutral-500 uppercase tracking-wider flex items-center gap-1.5">
                       <Play className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                      <span>Transcription Verbatim</span>
+                      <span>Échanges de la séance</span>
                     </div>
-                    <span className="text-[11px] text-neutral-400">Cliquez sur un temps pour écouter</span>
+                    <span className="text-[11px] text-neutral-400">{audioSrc ? "Sélectionnez un temps pour écouter" : "Enregistrement indisponible"}</span>
                   </div>
 
                   <div className="relative">
@@ -1024,13 +1016,21 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                     />
                   </div>
 
+                  {speakersList.length > 0 && (
+                    <select aria-label="Filtrer les échanges par intervenant" value={speakerFilter}
+                      onChange={e => setSpeakerFilter(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-950/60 text-neutral-900 dark:text-white">
+                      <option value="all">Tous les intervenants</option>
+                      {speakersList.map(speaker => <option key={speaker} value={speaker}>{speaker}</option>)}
+                    </select>
+                  )}
                   <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
                     {filteredSegments.length > 0 ? (
                       filteredSegments.map((segment, idx) => (
                         <div key={idx} className="p-2.5 rounded-lg bg-neutral-50/80 dark:bg-neutral-800/40 border border-neutral-100 dark:border-neutral-700/50 space-y-1">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-semibold text-neutral-800 dark:text-neutral-200">{segment.speaker || 'Intervenant'}</span>
-                            {(segment.timestamp || segment.time) && (
+                            {(segment.timestamp || segment.time) && (audioSrc && timestampSeconds((segment.timestamp || segment.time)!) !== null ? (
                               <button
                                 type="button"
                                 onClick={() => seekToTimestamp((segment.timestamp || segment.time)!)}
@@ -1040,14 +1040,16 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                                 <Play className="w-2.5 h-2.5" />
                                 <span>{segment.timestamp || segment.time}</span>
                               </button>
-                            )}
+                            ) : <span className="font-mono text-[10px] text-neutral-500">{segment.timestamp || segment.time}</span>)}
                           </div>
                           <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">{segment.text}</p>
                         </div>
                       ))
                     ) : (
                       <p className="text-xs text-neutral-400 py-4 text-center">
-                        {meeting.transcript ? meeting.transcript : 'Aucune transcription disponible ou filtre sans résultat'}
+                        {meeting.transcript && !meeting.transcript_segments?.length
+                          ? (filterTranscript(meeting.transcript, transcriptSearch) ?? 'Aucun passage ne correspond à votre recherche.')
+                          : (transcriptSearch.trim() || speakerFilter !== 'all' ? 'Aucun passage ne correspond à vos filtres.' : 'Aucune transcription disponible.')}
                       </p>
                     )}
                   </div>
@@ -1132,7 +1134,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                             {segment.speaker}
                           </span>
                         )}
-                        {(segment.timestamp || segment.time) && (
+                        {(segment.timestamp || segment.time) && (audioSrc && timestampSeconds((segment.timestamp || segment.time)!) !== null ? (
                           <button
                             type="button"
                             onClick={() => seekToTimestamp((segment.timestamp || segment.time)!)}
@@ -1142,7 +1144,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
                             <Play className="w-2.5 h-2.5" />
                             <span>{segment.timestamp || segment.time}</span>
                           </button>
-                        )}
+                        ) : <span className="font-mono text-[11px] text-neutral-500">{segment.timestamp || segment.time}</span>)}
                       </div>
 
                       <button
@@ -1166,7 +1168,7 @@ export const MeetingDetailView: React.FC<MeetingDetailViewProps> = ({
               )
             ) : (
               <div className="p-4 rounded-lg bg-neutral-50 dark:bg-neutral-950 font-mono text-xs whitespace-pre-wrap text-neutral-700 dark:text-neutral-300 leading-relaxed">
-                {meeting.transcript || 'Aucune transcription disponible pour cette réunion.'}
+                {meeting.transcript ? (filterTranscript(meeting.transcript, transcriptSearch) ?? 'Aucun passage ne correspond à votre recherche.') : 'Aucune transcription disponible pour cette réunion.'}
               </div>
             )}
           </div>

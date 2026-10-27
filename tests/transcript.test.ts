@@ -49,3 +49,20 @@ test('Transcript View - extracts timestamp cleanly', () => {
   assert.equal(segmentTimestamp({ text: 'test' }), undefined);
 });
 
+
+test('Les repères audio rejettent les temps invalides et interprètent les formats de séance', async () => {
+  const { timestampSeconds } = await import('../src/lib/transcript');
+  assert.equal(timestampSeconds('01:23'), 83);
+  assert.equal(timestampSeconds('01:02:03'), 3723);
+  assert.equal(timestampSeconds(0), 0);
+  assert.equal(timestampSeconds('1:99'), null);
+  assert.equal(timestampSeconds('non renseigné'), null);
+  assert.equal(timestampSeconds(-1), null);
+});
+
+test('La recherche dans une transcription brute indique une absence de résultat', async () => {
+  const { filterTranscript } = await import('../src/lib/transcript');
+  assert.equal(filterTranscript('La décision est reportée.', 'décision'), 'La décision est reportée.');
+  assert.equal(filterTranscript('La décision est reportée.', 'budget'), null);
+  assert.equal(filterTranscript('La décision est reportée.', '  '), 'La décision est reportée.');
+});
