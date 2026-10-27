@@ -31,7 +31,8 @@ export async function forwardToN8n(
   config: ServerConfig,
   fields: Record<string, string | undefined>,
   mediaFile?: ForwardFile,
-  photoFiles: ForwardFile[] = []
+  photoFiles: ForwardFile[] = [],
+  templateFile?: ForwardFile
 ): Promise<{ status: number }> {
   if (!config.n8nWebhookUrl) {
     throw new HttpError(503, 'N8N_NOT_CONFIGURED', 'The n8n webhook is not configured on the server (N8N_MEETING_WEBHOOK_URL).');
@@ -55,6 +56,11 @@ export async function forwardToN8n(
     const photo = photoFiles[i];
     const photoBlob = await fs.openAsBlob(photo.path, { type: photo.mimeType });
     form.append(`photo_note_${i}`, photoBlob, photo.filename);
+  }
+
+  if (templateFile) {
+    const blob = await fs.openAsBlob(templateFile.path, {type: templateFile.mimeType});
+    form.append('template_file', blob, templateFile.filename);
   }
 
   const headers: Record<string, string> = {};

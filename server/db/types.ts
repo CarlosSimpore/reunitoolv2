@@ -181,7 +181,7 @@ export interface DbReunion {
   organisation_id: string;
   titre: string;
   date_reunion: string;
-  type_canal: 'magnetophone_web' | 'extension_chrome' | 'depot_drive';
+  type_canal: 'magnetophone_web' | 'extension_chrome' | 'depot_drive' | 'import_fichier';
   participants: string[];
   ordre_du_jour?: string;
   statut: ReunionStatut;

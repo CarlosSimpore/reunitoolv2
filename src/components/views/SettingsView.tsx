@@ -107,9 +107,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [templatesList, setTemplatesList] = useState<any[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [newTemplateNom, setNewTemplateNom] = useState('');
-  const [newTemplateType, setNewTemplateType] = useState('Cabinet');
-  const [newTemplateMd, setNewTemplateMd] = useState('# COMPTE RENDU DE SÉANCE\n\n## 1. Contexte\n## 2. Décisions prises\n## 3. Plan d\'actions');
-  const [newTemplateIsDefault, setNewTemplateIsDefault] = useState(false);
+  const [newTemplateFile, setNewTemplateFile] = useState<File | null>(null);
+  const [templateFileKey, setTemplateFileKey] = useState(0);
+  const [newTemplateMd, setNewTemplateMd] = useState('Compte rendu de réunion\n\n1. Contexte\n2. Décisions prises\n3. Actions : responsable et échéance');
   const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
   const [templateMessage, setTemplateMessage] = useState<string | null>(null);
 
@@ -133,24 +133,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleCreateTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isDemoMode) { setSettingsError('La gestion de votre organisation est disponible dans votre espace connecté.'); return; }
+    if (isDemoMode) { setSettingsError('Les modèles se configurent dans votre espace connecté.'); return; }
     if (!newTemplateNom.trim()) return;
     setIsCreatingTemplate(true);
     setTemplateMessage(null);
     try {
-      const res = await fetch('/api/templates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          nom: newTemplateNom,
-          type_reunion: newTemplateType,
-          contenu_markdown: newTemplateMd,
-          est_defaut: newTemplateIsDefault
-        })
-      });
+      const payload = new FormData();
+      payload.set('nom', newTemplateNom.trim());
+      payload.set('document_type', 'REUNION_STANDARD');
+      payload.set('description', newTemplateMd.trim());
+      if (newTemplateFile) payload.set('file', newTemplateFile);
+      else payload.set('contenu_markdown', newTemplateMd);
+      const res = await fetch('/api/templates', {method:'POST', credentials:'include', body:payload});
       if (res.ok) {
         setTemplateMessage('Modèle créé avec succès !');
         setNewTemplateNom('');
+        setNewTemplateFile(null);
+        setTemplateFileKey(key=>key+1);
         fetchTemplates();
       } else {
         const err = await res.json();
@@ -176,6 +175,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [structuresList, setStructuresList] = useState<StructureItem[]>([]);
   const [isLoadingStructures, setIsLoadingStructures] = useState(false);
+  const [structuresError, setStructuresError] = useState('');
   const [newStructureNom, setNewStructureNom] = useState('');
   const [newStructureSigle, setNewStructureSigle] = useState('');
   const [newStructureDesc, setNewStructureDesc] = useState('');
@@ -186,14 +186,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (isDemoMode) return;
     setSettingsError(null);
     setIsLoadingStructures(true);
+    setStructuresError('');
     try {
       const res = await fetch('/api/structures', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
-        setStructuresList(data.structures || []);
+        setStructuresList((data.structures || []).filter((structure: StructureItem)=>structure.actif));
       } else { throw new Error('Les structures n’ont pas pu être chargées.'); }
     } catch (e) {
-      setSettingsError(e instanceof Error ? e.message : 'Le chargement a échoué.');
+      setStructuresError(e instanceof Error ? e.message : 'Les structures sont indisponibles.');
+      setStructuresList([]);
+      setNewUserStructureId('');
     } finally {
       setIsLoadingStructures(false);
     }
@@ -265,7 +268,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isDemoMode) { setSettingsError('La gestion de votre organisation est disponible dans votre espace connecté.'); return; }
-    if (!newUserEmail || !newUserPassword || !newUserNom) return;
+    if (!newUserEmail || !newUserPassword || !newUserNom || !newUserPrenom) return;
     setIsCreatingUser(true);
     setUserActionMessage(null);
     try {
@@ -435,7 +438,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ]
             : []),
           ...(['super_admin', 'directeur_cabinet'].includes(userRole)
-            ? [{ id: 'templates' as const, label: 'Modèles de documents', icon: FileText }]
+            ? [{ id: 'templates' as const, label: 'Modèles de comptes rendus', icon: FileText }]
             : []),
           { id: 'integrations' as const, label: 'Intégrations', icon: Puzzle },
           { id: 'security' as const, label: 'Sécurité & Audit', icon: Shield }
@@ -575,7 +578,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
               <p className="text-neutral-500 text-[11px]">
-                REUNItool prend en charge la hiérarchie institutionnelle complète (Cabinet, Secrétariat Général, Directions Générales et Opérationnelles) avec affectation fine des agents et des séances de travail.
+                Renseignez les structures réelles de votre organisation, puis rattachez-y vos collaborateurs.
               </p>
             </div>
 
@@ -1010,16 +1013,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
                   <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                  <span>Nouveau Modèle de Document</span>
+                  <span>Nouveau modèle de compte rendu</span>
                 </h2>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Définissez un gabarit ministériel pour structurer les comptes rendus et synthèses.
+                  Importez un exemple Word ou PDF, ou décrivez la structure de votre compte rendu.
                 </p>
               </div>
 
               <button
                 type="submit"
-                disabled={isCreatingTemplate || !newTemplateNom.trim()}
+                disabled={isDemoMode || isCreatingTemplate || !newTemplateNom.trim()}
                 className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1028,7 +1031,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {templateMessage && (
-              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+              <p role={templateMessage.startsWith('Erreur') ? 'alert' : 'status'} className={templateMessage.startsWith('Erreur') ? 'workspace-error' : 'workspace-notice'}>
                 {templateMessage}
               </p>
             )}
@@ -1036,7 +1039,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="settings-field-8" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                  Nom du gabarit
+                  Nom du modèle
                 </label>
                 <input id="settings-field-8"
                   type="text"
@@ -1049,22 +1052,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label htmlFor="settings-field-9" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                  Type de séance
-                </label>
-                <input id="settings-field-9"
-                  type="text"
-                  placeholder="Ex : Cabinet, CODIR, Bilatérale..."
-                  value={newTemplateType}
-                  onChange={e => setNewTemplateType(e.target.value)}
-                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
-                />
+                <label htmlFor="template-reference" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Exemple Word ou PDF · facultatif</label>
+                <input key={templateFileKey} id="template-reference" type="file" hidden accept=".pdf,.docx,.doc" onChange={event=>setNewTemplateFile(event.target.files?.[0] || null)} />
+                <button type="button" className="workspace-toolbar-button" onClick={()=>document.getElementById('template-reference')?.click()}>Choisir un Word ou PDF</button>
+                <span className="block text-xs text-neutral-500 mt-2 break-all">{newTemplateFile?.name || 'Aucun fichier choisi'}</span>
               </div>
             </div>
-
+            <p className="text-xs text-neutral-500">Ce fichier sert de référence au traitement. Un Word modifiable facilite la réutilisation de la présentation ; la mise en page d’un PDF doit être vérifiée sur le résultat généré.</p>
             <div>
               <label htmlFor="settings-field-10" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Structure Markdown par défaut
+                Rubriques et consignes de rédaction
               </label>
               <textarea id="settings-field-10"
                 rows={4}
@@ -1074,17 +1071,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               />
             </div>
 
-            <label className="flex items-center gap-2 cursor-pointer select-none text-xs">
-              <input
-                type="checkbox"
-                checked={newTemplateIsDefault}
-                onChange={e => setNewTemplateIsDefault(e.target.checked)}
-                className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              <span className="text-neutral-700 dark:text-neutral-300">
-                Définir comme modèle par défaut de l'organisation
-              </span>
-            </label>
           </form>
 
           {/* List existing templates */}
@@ -1104,10 +1090,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                          {tpl.nom}
+                          {tpl.name || tpl.nom}
                         </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-mono">
-                          {tpl.type_reunion}
+                          {tpl.mime_type === 'application/pdf' ? 'PDF' : tpl.mime_type === 'text/markdown' ? 'Structure rédigée' : 'Word'}
                         </span>
                         {tpl.est_defaut && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold">
@@ -1119,8 +1105,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         {new Date(tpl.created_at).toLocaleDateString()}
                       </span>
                     </div>
+                    <a className="workspace-text-link" href={`/api/templates/${tpl.id}/download`}>Télécharger la référence</a>
                     <pre className="text-[11px] font-mono p-2.5 bg-neutral-50 dark:bg-neutral-800/60 rounded border border-neutral-100 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300 max-h-24 overflow-y-auto whitespace-pre-wrap">
-                      {tpl.contenu_markdown}
+                      {tpl.description || tpl.contenu_markdown}
                     </pre>
                   </div>
                 ))}
@@ -1142,13 +1129,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span>Créer un Utilisateur</span>
                 </h2>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Ajoutez un collaborateur ministériel avec un rôle et des permissions sécurisées par RLS.
+                  Ajoutez un collaborateur, choisissez ses droits et rattachez-le à une structure existante si nécessaire.
                 </p>
               </div>
 
               <button
                 type="submit"
-                disabled={isCreatingUser || !newUserEmail || !newUserPassword || !newUserNom}
+                disabled={isDemoMode || isCreatingUser || !newUserEmail || !newUserPassword || !newUserNom || !newUserPrenom}
                 className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1157,7 +1144,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {userActionMessage && (
-              <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+              <p role={userActionMessage.startsWith('Erreur') ? 'alert' : 'status'} className={userActionMessage.startsWith('Erreur') ? 'workspace-error' : 'workspace-notice'}>
                 {userActionMessage}
               </p>
             )}
@@ -1181,7 +1168,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <label htmlFor="settings-field-12" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Prénom
                 </label>
-                <input id="settings-field-12"
+                <input id="settings-field-12" required
                   type="text"
                   placeholder="Jean"
                   value={newUserPrenom}
@@ -1216,7 +1203,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <option value="agent">Agent Habilité</option>
                   <option value="charge_mission">Chargé de Mission</option>
                   <option value="directeur_cabinet">Directeur de Cabinet</option>
-                  <option value="super_admin">Super Administrateur</option>
+                  {userRole === 'super_admin' && <option value="super_admin">Super Administrateur</option>}
                 </select>
               </div>
 
@@ -1224,18 +1211,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <label htmlFor="settings-field-15" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Direction / Structure de rattachement
                 </label>
-                <select id="settings-field-15"
+                <select id="settings-field-15" disabled={isDemoMode || isLoadingStructures || !structuresList.length || Boolean(structuresError)} aria-describedby="structure-source-help"
                   value={newUserStructureId}
                   onChange={e => setNewUserStructureId(e.target.value)}
                   className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
                 >
-                  <option value="">-- Sans structure spécifique --</option>
+                  <option value="">{isLoadingStructures ? 'Chargement…' : 'Sans rattachement'}</option>
                   {structuresList.map(s => (
                     <option key={s.id} value={s.id}>
                       {s.nom} {s.sigle ? `(${s.sigle})` : ''}
                     </option>
                   ))}
                 </select>
+                <p id="structure-source-help" className="text-xs text-neutral-500 mt-2">{isDemoMode ? 'Les directions seront celles définies dans votre organisation.' : structuresError || (structuresList.length ? 'Liste issue des structures actives de votre organisation.' : 'Aucune structure renseignée. Créez-la dans Directions & Structures ou laissez ce collaborateur sans rattachement.')}</p>
+                {!isDemoMode && !isLoadingStructures && !structuresList.length && !structuresError && <button type="button" className="workspace-text-link" onClick={()=>setActiveSection('structures')}>Créer une structure</button>}
+                {structuresError && <button type="button" className="workspace-text-link" onClick={fetchStructures}>Réessayer</button>}
               </div>
 
               <div>

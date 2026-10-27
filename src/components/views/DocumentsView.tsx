@@ -74,8 +74,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
-        tpl.nom?.toLowerCase().includes(q) ||
-        tpl.type_reunion?.toLowerCase().includes(q)
+        (tpl.name || tpl.nom)?.toLowerCase().includes(q) ||
+        (tpl.document_type || tpl.type_reunion)?.toLowerCase().includes(q)
       );
     }
     return true;
@@ -113,7 +113,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                 : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
             }`}
           >
-            Gabarits & Modèles ({templates.length})
+            Modèles de comptes rendus ({templates.length})
           </button>
         </div>
       </div>
@@ -137,10 +137,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             onChange={e => setTypeFilter(e.target.value)}
             className="h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
           >
-            <option value="all">Tous les types d'actes</option>
-            <option value="REUNION_STANDARD">Compte rendu standard</option>
-            <option value="CASEM_SOLENNEL">CASEM / séance solennelle</option>
-            <option value="RAPPORT_AMENDEMENTS">Rapport d'amendements</option>
+            <option value="all">Tous les formats de compte rendu</option>
+            {Array.from(new Map(documents.map(document => [document.type, document.label])).entries()).map(([type,label]) => <option key={type} value={type}>{label}</option>)}
           </select>
         )}
       </div>
@@ -234,11 +232,11 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                 </div>
 
                 <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                  {tpl.nom} {tpl.version ? `(v${tpl.version})` : ''}
+                  {tpl.name || tpl.nom} {tpl.version ? `(v${tpl.version})` : ''}
                 </h3>
 
                 <p className="text-xs text-neutral-500 font-mono line-clamp-3 bg-neutral-50 dark:bg-neutral-950 p-2.5 rounded border border-neutral-100 dark:border-neutral-800 text-[11px]">
-                  {tpl.contenu_markdown || 'Modèle standard avec en-tête républicain, ordre du jour, relevé des décisions et matrice des actions.'}
+                  {tpl.description || tpl.contenu_markdown || 'Référence de présentation du compte rendu.'}
                 </p>
               </div>
             ))

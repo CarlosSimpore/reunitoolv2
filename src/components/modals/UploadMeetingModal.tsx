@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { UploadCloud, FileAudio, FileText, CheckCircle2, AlertCircle, Loader2, X, Lock } from 'lucide-react';
-import { MeetingPlatform } from '../../types/meeting';
+import { TemplatePicker } from '../forms/TemplatePicker';
 import { meetingGateway } from '../../services/meeting-gateway';
 
 interface UploadMeetingModalProps {
@@ -16,7 +16,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'audio' | 'transcript'>('audio');
   const [title, setTitle] = useState('');
-  const [platform, setPlatform] = useState<MeetingPlatform>('uploaded_audio');
+  const [templateId, setTemplateId] = useState('');
   const [confidential, setConfidential] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [transcriptText, setTranscriptText] = useState('');
@@ -91,7 +91,8 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
         const { meeting } = await meetingGateway.processRecording(
           {
             source: 'web_upload',
-            platform,
+            platform: 'uploaded_audio',
+            document_template_id: templateId || undefined,
             title: title.trim(),
             confidential,
             audioFile: file
@@ -111,7 +112,8 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
       } else {
         const { meeting } = await meetingGateway.processTranscript({
           source: 'manual_import',
-          platform,
+          platform: 'other',
+          document_template_id: templateId || undefined,
           title: title.trim(),
           confidential,
           transcription: transcriptText.trim()
@@ -132,6 +134,8 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
   const resetForm = () => {
     setTitle('');
     setFile(null);
+    setTemplateId('');
+    setConfidential(false);
     setTranscriptText('');
     setIsProcessing(false);
     setError(null);
@@ -141,7 +145,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-      <div className="w-full max-w-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div role="dialog" aria-modal="true" aria-label="Importer une séance" className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-200 dark:border-neutral-800">
           <div>
@@ -149,11 +153,12 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
               Importer une séance
             </h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-              Téléversement sécurisé pour transcription et analyse.
+              Ajoutez un enregistrement ou une transcription pour préparer le compte rendu.
             </p>
           </div>
           <button
             onClick={resetForm}
+            aria-label="Fermer l’import"
             disabled={isProcessing}
             className="p-1 rounded text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 disabled:opacity-50"
           >
@@ -184,7 +189,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Import Transcription brute</span>
+              <span>Texte de transcription</span>
             </button>
           </div>
         )}
@@ -231,10 +236,10 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
 
               {/* Title */}
               <div>
-                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                <label htmlFor="upload-meeting-title" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                   Titre de la séance
                 </label>
-                <input
+                <input id="upload-meeting-title" required
                   type="text"
                   placeholder="Ex : Réunion de cadrage Q4, Séance solennelle..."
                   value={title}
@@ -243,39 +248,11 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                 />
               </div>
 
-              {/* Platform & Confidentiality */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                    Source / Plateforme
-                  </label>
-                  <select
-                    value={platform}
-                    onChange={e => setPlatform(e.target.value as MeetingPlatform)}
-                    className="w-full h-9 px-2 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden focus:border-indigo-500"
-                  >
-                    <option value="uploaded_audio">Audio importé</option>
-                    <option value="google_meet">Google Meet</option>
-                    <option value="zoom">Zoom</option>
-                    <option value="teams">Microsoft Teams</option>
-                    <option value="physical">Séance en présentiel</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center pt-5">
-                  <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-neutral-700 dark:text-neutral-300">
-                    <input
-                      type="checkbox"
-                      checked={confidential}
-                      onChange={e => setConfidential(e.target.checked)}
-                      className="rounded border-neutral-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <Lock className="w-3.5 h-3.5 text-neutral-400" />
-                    <span>Séance Confidentielle</span>
-                  </label>
-                </div>
-              </div>
-
+              <TemplatePicker open={isOpen} value={templateId} onChange={setTemplateId} />
+              <label className="flex items-center gap-2 cursor-pointer text-xs text-neutral-700 dark:text-neutral-300">
+                <input type="checkbox" checked={confidential} onChange={e => setConfidential(e.target.checked)} />
+                <Lock size={14} /> Séance confidentielle
+              </label>
               {/* Audio Drag & Drop or Text Area */}
               {activeTab === 'audio' ? (
                 <div>
@@ -287,6 +264,8 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                     onDragLeave={handleDragLeave}
                     onDrop={handleDrop}
                     onClick={() => fileInputRef.current?.click()}
+                    role="button" tabIndex={0} aria-label="Choisir un fichier audio"
+                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInputRef.current?.click(); } }}
                     className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${
                       isDragging
                         ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20'
@@ -326,7 +305,7 @@ export const UploadMeetingModal: React.FC<UploadMeetingModalProps> = ({
                   <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
                     Texte de transcription brute
                   </label>
-                  <textarea
+                  <textarea aria-label="Texte de la transcription"
                     rows={6}
                     placeholder="Collez ici la transcription textuelle brute (ex: VTT, Whisper brut ou notes de séance)..."
                     value={transcriptText}

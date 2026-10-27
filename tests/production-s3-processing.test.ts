@@ -51,10 +51,16 @@ test('stored S3 audio is forwarded on reprocessing with the authenticated organi
       body: JSON.stringify({ org_nom: 'Direction des Finances', org_sigle: 'DF', nom: 'Admin', prenom: 'Test', email: 's3@test.invalid', password: 'ProductionTest123!' }) });
     assert.equal(registration.status, 201, await registration.clone().text());
     const cookie = registration.headers.get('set-cookie')!.split(';')[0];
+    const referenceText = '%PDF-1.4 Reference du compte rendu';
+    const reference = new FormData(); reference.set('nom','Référence de présentation'); reference.set('description','Conserver les rubriques décisions et actions.'); reference.set('file',new Blob([referenceText],{type:'application/pdf'}),'reference.pdf');
+    const modelResponse = await fetch(`${base}/api/templates`,{method:'POST',headers:{cookie},body:reference});
+    assert.equal(modelResponse.status,201);
+    const {template} = await modelResponse.json();
     const audio = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
     const form = new FormData();
     form.set('file', new Blob([audio], { type: 'audio/webm' }), 'recording.webm');
     form.set('title', 'Budget');
+    form.set('document_template_id',template.id);
     const created = await fetch(`${base}/api/meetings/process`, { method: 'POST', headers: { cookie }, body: form });
     assert.equal(created.status, 200, await created.clone().text());
     const { session_id } = await created.json();
@@ -68,6 +74,10 @@ test('stored S3 audio is forwarded on reprocessing with the authenticated organi
       assert.equal(data.get('organisation_nom'), 'Direction des Finances');
       assert.equal(data.get('session_id'), session_id);
       assert.equal(data.get('titre_reunion'), 'Budget');
+      const forwardedReference = data.get('template_file') as File | null;
+      assert.ok(forwardedReference, 'the private template must be provided as bytes to n8n');
+      assert.equal(await forwardedReference.text(),referenceText);
+      assert.equal(data.get('template_description'),'Conserver les rubriques décisions et actions.');
     }
     const locked = await fetch(`${base}/api/meetings/${session_id}/compte-rendu`, { method: 'PATCH', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ synthese_executive: 'Official', lockOfficial: true }) });
     assert.equal(locked.status, 200, await locked.clone().text());

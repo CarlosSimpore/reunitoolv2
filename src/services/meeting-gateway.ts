@@ -7,6 +7,7 @@ export interface RecordingPayload {
   capture_mode?: CaptureMode;
   meeting_id?: string;
   title: string;
+  document_template_id?: string;
   organizer_email?: string;
   started_at?: string;
   ended_at?: string;
@@ -20,6 +21,7 @@ export interface TranscriptPayload {
   platform: MeetingPlatform;
   meeting_id?: string;
   title: string;
+  document_template_id?: string;
   transcription: string;
   participants?: string[];
   confidential?: boolean;
@@ -54,6 +56,7 @@ export class RealMeetingProcessingGateway implements MeetingProcessingGateway {
       formData.append('source', payload.source);
       formData.append('platform', payload.platform);
       formData.append('title', payload.title || 'Untitled Meeting');
+      if (payload.document_template_id) formData.append('document_template_id', payload.document_template_id);
       formData.append('meeting_id', meetingId);
       formData.append('capture_mode', captureMode);
       formData.append('confidential', String(Boolean(payload.confidential)));
@@ -158,6 +161,7 @@ export class RealMeetingProcessingGateway implements MeetingProcessingGateway {
         source: payload.source,
         platform: payload.platform,
         title: payload.title,
+        document_template_id: payload.document_template_id,
         transcription: payload.transcription,
         meeting_id: meetingId,
         confidential: payload.confidential

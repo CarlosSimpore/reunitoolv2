@@ -307,6 +307,17 @@ const uploadAttachment = multer({
   }
 });
 
+/** Materialise a private reference only for the authenticated tenant's chosen template. */
+async function storedTemplateFile(template: {storage_key?: string; storage_url: string; name: string; mime_type?: string}, directory: string): Promise<ForwardFile> {
+  const stream = await storageProvider.getStream(template.storage_key || template.storage_url);
+  if (!stream) throw new HttpError(404, 'TEMPLATE_FILE_NOT_FOUND', 'La référence du modèle est introuvable.');
+  const localPath = path.join(directory, crypto.randomUUID());
+  await pipeline(stream, fs.createWriteStream(localPath));
+  const mimeType = template.mime_type || 'application/octet-stream';
+  const ext = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'text/markdown' ? 'md' : mimeType === 'application/msword' ? 'doc' : 'docx';
+  return {path: localPath, mimeType, filename: `${template.name}.${ext}`};
+}
+
 /**
  * Public Health Endpoint
  */
@@ -366,25 +377,25 @@ app.post('/api/auth/register-org', async (req, res) => {
       secteur: org_secteur ? String(org_secteur).trim() : 'Administration publique'
     });
 
-    // 2. Create initial structure if provided (or default to Cabinet)
-    const structName = structure_nom?.trim() || 'Cabinet de Direction';
-    const structSigle = structure_sigle?.trim() || 'CAB';
+    // A structure is optional; an institution must define its own organisation chart.
+    const structName = structure_nom?.trim();
+    const structSigle = structure_sigle?.trim() || undefined;
     const tempContext: TenantContext = {
       orgId: org.id,
       userId: '',
       role: 'directeur_cabinet'
     };
-    const structure = await repo.createStructure(tempContext, {
+    const structure = structName ? await repo.createStructure(tempContext, {
       nom: structName,
       sigle: structSigle,
-      description: 'Structure administrative initiale'
-    });
+      description: 'Structure renseignée à l’inscription'
+    }) : null;
 
     // 3. Hash password and create initial administrator
     const passwordHash = await argon2.hash(password);
     const user = await repo.createUser({
       organisation_id: org.id,
-      structure_id: structure.id,
+      structure_id: structure?.id || null,
       nom: String(nom).trim(),
       prenom: String(prenom).trim(),
       email: normalizedEmail,
@@ -428,8 +439,8 @@ app.post('/api/auth/register-org', async (req, res) => {
         organisation_id: org.id,
         organisation_nom: org.nom,
         organisation_sigle: org.sigle,
-        structure_id: structure.id,
-        structure_nom: structure.nom
+        structure_id: structure?.id || null,
+        structure_nom: structure?.nom || null
       },
       organisation: org,
       structure
@@ -716,9 +727,22 @@ app.post('/api/users', authenticate, requireCap('user.manage'), async (req, res)
   if (!nom || !prenom || !email || !password || !role) {
     return res.status(400).json({ error: 'Tous les champs sont requis' });
   }
+  if (!['agent', 'charge_mission', 'directeur_cabinet', 'super_admin'].includes(role)) {
+    return res.status(400).json({ error: 'Le rôle sélectionné est invalide.' });
+  }
+  if (role === 'super_admin' && req.tenantContext.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Seul un super administrateur peut attribuer ce rôle.' });
+  }
 
   try {
     const repo = getMeetingRepository();
+    if (structure_id) {
+      if (typeof structure_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(structure_id)) {
+        return res.status(400).json({ error: 'Sélectionnez une structure de votre organisation.' });
+      }
+      const structure = await repo.getStructure(req.tenantContext, structure_id);
+      if (!structure || !structure.actif) return res.status(400).json({ error: 'Cette structure est indisponible pour votre organisation.' });
+    }
     const existing = await repo.findUserByEmail(email);
     if (existing) {
       return res.status(409).json({ error: 'Cet email est déjà utilisé' });
@@ -886,6 +910,10 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
   });
 }, async (req, res) => {
   const name = req.body.nom || req.body.name;
+  if (req.file && !['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(req.file.mimetype.toLowerCase())) {
+    fs.rmSync(req.file.path, { force: true });
+    return res.status(400).json({ error: 'Importez un document Word ou PDF comme référence.' });
+  }
   if (!name) {
     if (req.file) fs.rmSync(req.file.path, { force: true });
     return res.status(400).json({ error: 'Le nom du gabarit est requis' });
@@ -1041,7 +1069,8 @@ app.get('/api/templates/:id/download', authenticate, requireCap('template.read')
     }
 
     res.setHeader('Content-Type', template.mime_type || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(template.name)}.docx"`);
+    const ext = template.mime_type === 'application/pdf' ? 'pdf' : template.mime_type === 'text/markdown' ? 'md' : template.mime_type === 'application/msword' ? 'doc' : 'docx';
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(template.name)}.${ext}"`);
     const stream = await storageProvider.getStream(key);
     if (!stream) {
       return res.status(404).json({ error: 'Contenu du modèle introuvable sur le stockage' });
@@ -1272,6 +1301,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
   const files = (req.files as Express.Multer.File[]) || [];
   const mediaFile = files.find(f => f.fieldname === 'file' || f.fieldname === 'media_file' || f.fieldname === 'audio_file' || f.fieldname === 'recording');
   const photoFiles = files.filter(f => f.fieldname.startsWith('photo_note_'));
+  let templateDirectory: string | undefined;
 
   try {
     if (mediaFile) {
@@ -1293,9 +1323,22 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
     const tenantContext = req.tenantContext;
     const repo = getMeetingRepository();
 
+    let selectedTemplate;
+    if (req.body.document_template_id) {
+      const id = req.body.document_template_id;
+      if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        files.forEach(f => fs.rmSync(f.path, { force: true }));
+        return res.status(400).json({ error: 'Sélectionnez un modèle enregistré par votre organisation.' });
+      }
+      selectedTemplate = await repo.getTemplate(tenantContext, id);
+      if (!selectedTemplate || !selectedTemplate.active) {
+        files.forEach(f => fs.rmSync(f.path, { force: true }));
+        return res.status(400).json({ error: 'Le modèle choisi est indisponible pour votre organisation.' });
+      }
+    }
     const title = req.body.titre_reunion || req.body.title || 'Séance de travail';
-    const platform = req.body.platform || 'google_meet';
-    const typeCanal = req.body.type_canal || (req.body.source === 'magnetophone_web' ? 'magnetophone_web' : 'extension_chrome');
+    const platform = req.body.platform || 'other';
+    const typeCanal = req.body.type_canal || (req.body.source === 'magnetophone_web' ? 'magnetophone_web' : ['web_upload', 'manual_import'].includes(req.body.source) ? 'import_fichier' : 'extension_chrome');
 
     let participants: string[] = [];
     if (req.body.participants) {
@@ -1407,6 +1450,11 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
           filename: pf.originalname || 'note.jpg'
         }));
 
+        let referenceFile: ForwardFile | undefined;
+        if (selectedTemplate) {
+          templateDirectory = await fs.promises.mkdtemp(path.join(tmpUploadDir, 'template-'));
+          referenceFile = await storedTemplateFile(selectedTemplate, templateDirectory);
+        }
         await forwardToN8n(
           config,
           {
@@ -1421,11 +1469,16 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
             platform,
             capture_mode: 'audio',
             mime_type: mediaFile?.mimetype || '',
+            template_name: selectedTemplate?.name,
+            template_url: selectedTemplate && storageProvider.driver === 's3' ? await storageProvider.getSignedUrl(selectedTemplate.storage_key || selectedTemplate.storage_url, 900) : undefined,
+            template_mime_type: selectedTemplate?.mime_type,
+            template_description: selectedTemplate?.description || undefined,
             source: reunion.source,
             type_canal: typeCanal
           },
           forwardMediaFile,
-          forwardPhotos
+          forwardPhotos,
+          referenceFile
         );
 
         await repo.updateReunionStatus(tenantContext, reunion.id, 'TRAITEMENT_IA');
@@ -1461,6 +1514,8 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
     files.forEach(f => fs.rmSync(f.path, { force: true }));
     console.error('[REUNItool Server Process Error]', err);
     return res.status(500).json({ error: err?.message || 'Erreur interne du serveur' });
+  } finally {
+    if (templateDirectory) await fs.promises.rm(templateDirectory, {recursive: true, force: true});
   }
 });
 
@@ -1506,6 +1561,7 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
         eligiblePhotos.push(await materialize(file));
       }
 
+      const referenceFile = template ? await storedTemplateFile(template, processingDir) : undefined;
       await forwardToN8n(
         config,
         {
@@ -1520,12 +1576,15 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
           platform: reunion.platform,
           capture_mode: 'audio',
           template_name: template?.name,
-          template_url: template?.storage_url,
+          template_url: template && storageProvider.driver === 's3' ? await storageProvider.getSignedUrl(template.storage_key || template.storage_url, 900) : undefined,
+          template_mime_type: template?.mime_type,
+          template_description: template?.description || undefined,
           source: reunion.source,
           type_canal: reunion.type_canal
         },
         forwardMediaFile,
-        eligiblePhotos
+        eligiblePhotos,
+        referenceFile
       );
 
       await repo.updateReunionStatus(req.tenantContext, reunion.id, 'TRAITEMENT_IA');

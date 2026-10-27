@@ -143,7 +143,7 @@ graph TD
   * `date_reunion` *(ISO string, optionnel)* : Date de la séance (défaut : maintenant)
   * `is_confidentiel` *(boolean, optionnel)* : Masquer aux profils non habilités
   * `participants` *(JSON array string)* : Ex. `["M. Martin", "Mme Curie"]`
-  * `type_canal` *(string)* : `extension_chrome` | `magnetophone_web` | `depot_drive`
+  * `type_canal` *(string)* : `extension_chrome` | `magnetophone_web` | `depot_drive` | `import_fichier`
   * `document_template_id` *(uuid, optionnel)* : Gabarit officiel à appliquer
   * `audio_file` ou `file` *(Binary, requis)* : Enregistrement brut (WebM, MP4, WAV, MP3)
   * `photo_note_0`, `photo_note_1` *(Binary, optionnels)* : Photos de notes de séance
@@ -321,3 +321,11 @@ sequenceDiagram
 | **`404 Not Found`** | Introuvable | Réunion inexistante ou masquée par l'isolation RLS. |
 | **`409 Conflict`** | Conflit / Verrou | Compte rendu officiel déjà validé (`OfficialReportLockedError`). |
 | **`500 Server Error`** | Erreur interne | Échec de connexion base ou incident non intercepté. |
+
+### Modèles de comptes rendus et organisation (27 octobre 2026)
+
+- L’inscription sans `structure_nom` retourne `structure: null` et `user.structure_id: null`. Aucune direction par défaut n’est créée. Une structure explicitement renseignée reste créée avec l’administrateur initial.
+- `POST /api/users` refuse les rôles inconnus (400), l’attribution de `super_admin` par un directeur (403), ainsi qu’un `structure_id` étranger, invalide ou inactif (400).
+- `POST /api/templates` accepte un multipart avec `nom`, `document_type`, `description` et un `file` Word/PDF facultatif. Sans fichier, `contenu_markdown` sert de structure. Les noms canoniques retournés sont `name`, `document_type`, `description`, `mime_type`, `version` et `active`.
+- `document_template_id` sur `/api/meetings/process` doit référencer un modèle actif de l’organisation authentifiée. Les imports de fichiers utilisent le canal `import_fichier` ; les plateformes connues ne sont pas inférées depuis le fichier.
+- Intake n8n : `template_file` contient la référence binaire, `template_description` les consignes, avec `template_name` et `template_mime_type`. `template_url` n’est fourni que lorsqu’une URL S3 signée est disponible (15 min). Le workflow doit lire ces champs pour appliquer la référence. Les anciennes parties audio/photos et le callback sont conservés.
