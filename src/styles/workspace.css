@@ -1,15 +1,8 @@
-/* Connected workspace. Public-site tokens retain the identity of the public pages. */
+/* Connected workspace shares the public tokens and global blue/gray utilities. */
 .public-site.workspace-shell {
-  --color-indigo-50: var(--pub-wash); --color-indigo-100: #e0e6d8; --color-indigo-200: #cad6c5;
-  --color-indigo-300: #b3c6a7; --color-indigo-400: #87a58b; --color-indigo-500: #35624e;
-  --color-indigo-600: var(--pub-ink); --color-indigo-700: #244f40; --color-indigo-800: #1e4638; --color-indigo-900: #183c30; --color-indigo-950: #152e25;
-  --color-neutral-50: var(--pub-paper); --color-neutral-100: var(--pub-wash); --color-neutral-200: var(--pub-line);
-  --color-neutral-300: #c5cbbd; --color-neutral-400: var(--pub-muted); --color-neutral-500: var(--pub-muted);
-  --color-neutral-600: #536357; --color-neutral-700: var(--pub-text); --color-neutral-800: #33483b; --color-neutral-900: var(--pub-ink);
-  --color-white: var(--pub-surface); --font-sans: var(--pub-sans);
+  --font-sans: var(--pub-sans);
   display: flex; height: 100dvh; min-height: 0; overflow: hidden; font-family: var(--pub-sans); font-size: 14px; line-height: 1.5;
 }
-.dark .public-site.workspace-shell { --color-indigo-600: #345b48; --color-indigo-700: #416b55; --color-white: #f7f6f0; --color-neutral-900: var(--pub-surface); --color-neutral-950: var(--pub-paper); --color-neutral-800: var(--pub-wash); --color-neutral-700: var(--pub-line); --color-neutral-600: #b7c4b6; --color-neutral-500: var(--pub-muted); --color-neutral-400: var(--pub-muted); --color-neutral-300: var(--pub-text); --color-neutral-200: var(--pub-text); }
 .workspace-main-column { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }
 .workspace-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .workspace-content > div { width: 100%; padding: 34px 36px 56px; }
@@ -42,7 +35,7 @@
 .workspace-icon-button { min-width: 40px; padding: 8px; }
 .workspace-search-button { border-color: transparent; color: var(--pub-muted); }
 .workspace-search-button kbd { margin-left: 8px; font-size: 10px; border: 1px solid var(--pub-line); padding: 1px 5px; border-radius: 3px; }
-.workspace-primary { background: var(--pub-ink); color: var(--pub-paper); border-color: var(--pub-ink); }
+.workspace-primary { background: var(--pub-action); color: var(--pub-on-action); border-color: var(--pub-action); }
 .workspace-menu-button, .workspace-nav-close, .workspace-nav-backdrop { display: none; }
 .workspace-error { padding: 12px 15px; border: 1px solid var(--pub-error); border-radius: 6px; background: var(--pub-error-bg); color: var(--pub-error); font-size: 13px; }
 .workspace-notice { padding: 12px 15px; border: 1px solid var(--pub-line); border-radius: 6px; background: var(--pub-wash); color: var(--pub-text); font-size: 13px; }
@@ -90,7 +83,7 @@
 @media (max-width: 900px) {
   .workspace-sidebar { position: fixed; inset: 0 auto 0 0; width: min(310px, calc(100vw - 40px)); transform: translateX(-100%); visibility: hidden; transition: transform .18s ease, visibility .18s; }
   .workspace-sidebar.is-open { transform: none; visibility: visible; }
-  .workspace-nav-backdrop { display: block; position: fixed; inset: 0; background: #142c2366; backdrop-filter: blur(3px); z-index: 40; }
+  .workspace-nav-backdrop { display: block; position: fixed; inset: 0; background: rgb(17 24 39 / 40%); backdrop-filter: blur(3px); z-index: 40; }
   .workspace-menu-button, .workspace-nav-close { display: inline-flex; }.workspace-topbar { height: 68px; padding-inline: 20px; gap: 10px; }.workspace-breadcrumb { font-size: 12px; max-width: 230px; }.workspace-content > div { padding: 28px 22px 44px; }
 }
 @media (max-width: 600px) {
@@ -108,7 +101,7 @@
   .workspace-shell section { break-inside: avoid; box-shadow: none; }
 }
 
-.workspace-shell .text-white{color:#fffefa}
+.workspace-shell .text-white{color:var(--pub-on-action)}
 .workspace-shell .workspace-dossier-head{flex-direction:column;gap:22px}
 .workspace-dossier-head h1{max-width:850px;text-wrap:balance}
 .workspace-dossier-head > div:first-child{width:100%}

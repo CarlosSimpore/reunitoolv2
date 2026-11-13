@@ -1,26 +1,32 @@
-# REUNItool · Interface publique
+# REUNItool · Identité et interfaces
 
-Périmètre : landing, démonstration de parcours, connexion et création d’organisation. Le tableau de bord conserve son système actuel. Référence d’implémentation : `src/styles/public.css`, sous `.public-site`.
+Périmètre : landing, démonstration de parcours, connexion, création d’organisation et espace connecté. Référence d’implémentation : `src/styles/public.css`, sous `.public-site`, et palette des utilitaires dans `src/index.css`. Le popup de l’extension reprend le même bleu.
 
 ## Direction
 
-Le dossier de séance : papier clair, encre verte, titrage éditorial et documents lisibles. La marque doit évoquer la continuité du travail institutionnel. Les éléments visuels proviennent du vocabulaire du produit : extrait, décision, version, responsable et échéance. Pas de références clients, de certifications ou de performances inventées.
+Palette corporate blanc, gris et bleu, approuvée le 13 novembre 2026 : surfaces blanches, fonds gris clair, texte gris foncé et actions bleues. La composition du dossier de séance et le titrage éditorial sont conservés. La marque doit évoquer la continuité du travail institutionnel. Les éléments visuels proviennent du vocabulaire du produit : extrait, décision, version, responsable et échéance. Pas de références clients, de certifications ou de performances inventées.
 
 ## Matière et typographie
 
 | Rôle | Clair | Sombre |
 |---|---|---|
-| Fond | `#F7F6F0` | `#17241E` |
-| Surface | `#FFFEFA` | `#202E26` |
-| Encre et action principale | `#173C32` | `#E1E9D7` |
-| Texte | `#273B33` | `#E0E6DC` |
-| Texte secondaire | `#637067` | `#ADB8AC` |
-| Accent éditorial | `#986341` | `#D3AC86` |
-| Filet | `#DCDED3` | `#3B4B3F` |
+| Fond | `#F3F4F6` | `#0B1220` |
+| Surface | `#FFFFFF` | `#111827` |
+| Encre et titres | `#1E3A8A` | `#BFDBFE` |
+| Texte | `#1F2937` | `#E5E7EB` |
+| Texte secondaire | `#4B5563` | `#9CA3AF` |
+| Action principale | `#1D4ED8` | `#1D4ED8` |
+| Texte sur action | `#FFFFFF` | `#FFFFFF` |
+| Survol d’action | `#1E40AF` | `#1E40AF` |
+| Accent et focus | `#1D4ED8` | `#93C5FD` |
+| Filet | `#D1D5DB` | `#374151` |
+| Fond de sélection | `#EFF6FF` | `#172554` |
+
+Les panneaux inversés utilisent un fond bleu foncé (`#1E3A8A`, `#172554` en sombre), du texte clair et des accents bleu pâle. Les couleurs de marque sont distinctes des couleurs d’état : succès, avertissement, erreur, confidentialité et enregistrement conservent leur sens. Les classes historiques `indigo-*` sont reliées au bleu dans le thème Tailwind ; les classes `neutral-*` utilisent une gamme grise sans teinte verte.
 
 Instrument Serif pour les grands titres, avec l’italique comme accent ; Public Sans pour le texte et les interactions. Fichiers WOFF2 locaux et licences OFL dans `public/fonts`. Le corps des champs est de 16 px sur mobile ; leur hauteur minimale est de 51 px. Les petites annotations du document illustratif ne remplacent aucune information nécessaire à l’utilisation du site.
 
-Les contrastes calculés sur le fond clair sont de 11,02:1 pour le texte, 4,80:1 pour le secondaire et 4,62:1 pour l’accent. Il s’agit de ces couples de tokens, pas d’une certification d’accessibilité exhaustive.
+Contrastes calculés pour ces couples de tokens : texte sur fond clair 13,34:1 ; secondaire sur fond clair 6,87:1 ; blanc sur action bleue 6,70:1 ; texte sur surface sombre 14,33:1 ; secondaire sur surface sombre 6,99:1. Un calcul de contraste des tokens ne remplace pas une vérification de l’ensemble des écrans ni une certification d’accessibilité.
 
 ## Composition
 
