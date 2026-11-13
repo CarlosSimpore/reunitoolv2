@@ -62,6 +62,7 @@ jobs:
           name: reunitool-production-dist
           path: |
             dist/
+            build/server/
             chrome-extension/
           retention-days: 14
 

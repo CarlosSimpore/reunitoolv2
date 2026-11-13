@@ -29,6 +29,8 @@ export interface ServerConfig {
   storageRegion?: string;
   storageForcePathStyle?: boolean;
   publicAppUrl?: string;
+  /** Firebase Hosting forwards only __session; existing deployments keep their original name. */
+  sessionCookieName?: 'reunitool_session' | '__session';
   /** Dev auth bypass: only allowed when NODE_ENV !== 'production' AND ALLOW_DEV_AUTH_BYPASS=true */
   allowDevAuthBypass: boolean;
 }
@@ -51,6 +53,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     .filter(Boolean);
 
   const storageDriver = (env.STORAGE_DRIVER || (isProd ? 's3' : 'local')).toLowerCase() === 's3' ? 's3' : 'local';
+  const sessionCookieName = env.SESSION_COOKIE_NAME || 'reunitool_session';
+  if (sessionCookieName !== 'reunitool_session' && sessionCookieName !== '__session') {
+    throw new Error('SESSION_COOKIE_NAME must be reunitool_session or __session');
+  }
 
   return {
     port: Number(env.PORT) || 3001,
@@ -77,6 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     storageRegion: clean(env.STORAGE_REGION) || 'eu-west-3',
     storageForcePathStyle: env.STORAGE_FORCE_PATH_STYLE !== 'false',
     publicAppUrl: clean(env.PUBLIC_APP_URL),
+    sessionCookieName,
     allowDevAuthBypass: !isProd && env.ALLOW_DEV_AUTH_BYPASS === 'true'
   };
 }

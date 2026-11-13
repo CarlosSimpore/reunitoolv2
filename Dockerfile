@@ -22,7 +22,7 @@ COPY scripts ./scripts
 COPY chrome-extension ./chrome-extension
 
 # Compile web client, server bundle, and chrome extension
-RUN npm run build:all && npx esbuild scripts/migrate.ts --bundle --platform=node --target=node22 --outfile=dist/migrate.js --format=esm --packages=external
+RUN npm run build:all && npx esbuild scripts/migrate.ts --bundle --platform=node --target=node22 --outfile=build/server/migrate.js --format=esm --packages=external
 
 # Stage 2: Production Minimal Runtime
 FROM node:22-alpine AS runner
@@ -40,6 +40,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # Copy built assets and database migration definitions
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/build/server ./build/server
 COPY db ./db
 
 # Create persistent data directory with non-root ownership
@@ -55,5 +56,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -f http://localhost:3001/api/health || exit 1
 
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["node", "dist/server.js"]
+CMD ["node", "build/server/server.js"]
 

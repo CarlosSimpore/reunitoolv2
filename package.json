@@ -6,14 +6,16 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "build:server": "esbuild server.ts --bundle --platform=node --target=node22 --outfile=dist/server.js --format=esm --packages=external",
+    "build:hosting": "vite build --outDir build/hosting",
+    "build:server": "esbuild server.ts --bundle --platform=node --target=node22 --outfile=build/server/server.js --format=esm --packages=external",
     "build:extension": "node scripts/build-extension.mjs",
-    "build:all": "npm run build && npm run build:server && npm run build:extension",
-    "start": "node dist/server.js",
+    "build:all": "npm run build && npm run build:server && npm run build:extension && node scripts/verify-build-layout.mjs",
+    "start": "node build/server/server.js",
     "server": "tsx server.ts",
     "test": "NODE_ENV=test ALLOW_DEV_AUTH_BYPASS=true tsx --test tests/**/*.test.ts",
+    "test:hosting:static": "node scripts/verify-hosting-emulator.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist build/server build/hosting server.js",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
     "retention:run": "tsx scripts/retention.ts"
@@ -32,11 +34,11 @@
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "pg": "^8.13.3",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^8.3.0"
+    "vite": "^8.3.8"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.4",

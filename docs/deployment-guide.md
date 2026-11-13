@@ -1,5 +1,7 @@
 # Déploiement REUNItool
 
+Pour la préparation Firebase Hosting / Cloud Run / Neon, consulter [le dossier de préparation cloud](./deployment-gcp-firebase.md). Cette cible comporte encore des blocages et ne remplace pas la procédure Compose ci-dessous.
+
 La pile Compose publie uniquement Caddy (80/443). PostgreSQL, MinIO et l'application restent sur le réseau interne. L'API refuse de démarrer en production sans PostgreSQL migré ou avec un rôle SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB ou propriétaire de tables. Le stockage local et le contournement d'authentification sont réservés au développement.
 
 ## Configuration
@@ -29,6 +31,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.production logs migrat
 Le service `migrate` doit terminer avec le code zéro avant le démarrage de l'application. Aucun compte de démonstration n'est créé : l'inscription d'une organisation crée son administrateur. Avant utilisation, provisionner le bucket S3/MinIO et vérifier ses permissions. Le workflow n8n doit être installé et activé séparément : il ne fait pas partie de Compose.
 
 ## Mise à jour et volumes existants
+
+Le bundle serveur est désormais dans `build/server/server.js` et le job de migration de l’image dans `build/server/migrate.js`, hors du répertoire statique `dist/`. Mettre à jour ensemble l’image et la configuration Compose ; adapter tout script externe qui utilisait l’ancien chemin `dist/`.
 
 Sauvegarder et vérifier une restauration avant migration. Les anciens volumes initialisés avec les migrations 001–003 et un seed ne sont pas réinitialisés par Docker. Créer le rôle applicatif dans la base existante une seule fois :
 

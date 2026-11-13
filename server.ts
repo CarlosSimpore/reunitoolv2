@@ -34,6 +34,7 @@ import type { Meeting } from './src/types/meeting';
 
 const config = loadConfig();
 const app = express();
+const sessionCookieName = config.sessionCookieName || 'reunitool_session';
 // Caddy is the single trusted hop; the app port is internal in production Compose.
 if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
 const tokenStore = new TokenStore(config.dataDir);
@@ -117,6 +118,12 @@ app.use((_req, res, next) => {
   next();
 });
 
+// API responses can contain tenant data, including authentication errors and downloads.
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
 // Strict CORS middleware
 app.use((req, res, next) => {
   const origin = req.headers.origin;
@@ -175,7 +182,7 @@ declare global {
  * Authentication Middleware
  * Strictly derives TenantContext and User from:
  *  1. Chrome Extension token (X-Reunitool-Token)
- *  2. Stateful HttpOnly session cookie (reunitool_session)
+ *  2. Stateful HttpOnly session cookie (name selected by the deployment)
  * NEVER trusts spoofed tenant headers from the client.
  */
 function authenticate(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -222,7 +229,7 @@ async function resolveAuthentication(req: express.Request, res: express.Response
   const cookieHeader = req.headers.cookie;
   if (cookieHeader) {
     const cookies = cookie.parseCookie(cookieHeader);
-    const rawToken = cookies['reunitool_session'];
+    const rawToken = cookies[sessionCookieName];
     if (rawToken) {
       const tokenHash = sha256(rawToken);
       const repo = getMeetingRepository();
@@ -418,7 +425,7 @@ app.post('/api/auth/register-org', async (req, res) => {
 
     const isSecure = process.env.NODE_ENV === 'production';
     const cookieSerialized = cookie.stringifySetCookie({
-      name: 'reunitool_session',
+      name: sessionCookieName,
       value: rawToken,
       httpOnly: true,
       secure: isSecure,
@@ -505,7 +512,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     const isSecure = process.env.NODE_ENV === 'production';
     const cookieSerialized = cookie.stringifySetCookie({
-      name: 'reunitool_session',
+      name: sessionCookieName,
       value: rawToken,
       httpOnly: true,
       secure: isSecure,
@@ -537,7 +544,7 @@ app.post('/api/auth/logout', async (req, res) => {
   const cookieHeader = req.headers.cookie;
   if (cookieHeader) {
     const cookies = cookie.parseCookie(cookieHeader);
-    const rawToken = cookies['reunitool_session'];
+    const rawToken = cookies[sessionCookieName];
     if (rawToken) {
       const tokenHash = sha256(rawToken);
       const repo = getMeetingRepository();
@@ -558,9 +565,11 @@ app.post('/api/auth/logout', async (req, res) => {
   }
 
   const cookieSerialized = cookie.stringifySetCookie({
-    name: 'reunitool_session',
+    name: sessionCookieName,
     value: '',
     httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
     path: '/',
     maxAge: 0
   });
