@@ -131,9 +131,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </em>
             </h1>
             <p>
-              De la parole au compte rendu, puis aux actions.
-              <br className="desktop-break" /> Un espace pour préparer, relire
-              et suivre ce qui a été décidé.
+              Enregistrez vos séances, relisez vos comptes rendus et suivez
+              les décisions et les actions dans un même espace.
             </p>
             <div className="hero-actions">
               <a href="#demonstration" className="public-button primary">
@@ -169,26 +168,26 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <span>DE LA SÉANCE AU SUIVI</span>
               <span>N° 024</span>
             </div>
-            <div className="hero-dossier-switch" aria-label="Aperçu du dossier">
-              <button
-                type="button"
-                aria-pressed={heroView === "decision"}
-                onClick={() => setHeroView("decision")}
-              >
-                La décision
-              </button>
-              <button
-                type="button"
-                aria-pressed={heroView === "source"}
-                onClick={() => setHeroView("source")}
-              >
-                L’échange source
-              </button>
-            </div>
             <div className="hero-paper">
               <div className="paper-topline">
                 <span>REUNItool / DOCUMENT DE TRAVAIL</span>
                 <FileText size={17} strokeWidth={1.4} />
+              </div>
+              <div className="hero-dossier-switch" role="group" aria-label="Aperçu du dossier">
+                <button
+                  type="button"
+                  aria-pressed={heroView === "decision"}
+                  onClick={() => setHeroView("decision")}
+                >
+                  La décision
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={heroView === "source"}
+                  onClick={() => setHeroView("source")}
+                >
+                  L’échange source
+                </button>
               </div>
               <div className="paper-kicker">RÉUNION DE COORDINATION</div>
               <h2>
@@ -293,8 +292,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </h2>
             </div>
             <p>
-              Une décision à relire. Une action à suivre.
-              Prenez la main dans cet exemple.
+              Retrouvez un échange, relisez la décision et donnez-lui une suite
+              dans cet exemple interactif.
             </p>
           </div>
           <SessionDemo />

@@ -345,7 +345,7 @@
 .hero-copy > p {
   font-size: 16px;
   line-height: 1.8;
-  max-width: 455px;
+  max-width: 480px;
   margin-top: 28px;
   color: var(--pub-muted);
 }
@@ -378,7 +378,7 @@
   gap: 20px;
   margin-top: 26px;
   color: var(--pub-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .hero-assurance > span {
   display: flex;
@@ -389,6 +389,7 @@
   color: var(--pub-accent);
 }
 .hero-art {
+  --slip-offset: 56px;
   position: relative;
   min-width: 0;
   min-height: 560px;
@@ -448,7 +449,7 @@
 .paper-kicker {
   font-size: 8px;
   letter-spacing: 0.12em;
-  margin-top: 28px;
+  margin-top: 20px;
   color: var(--pub-muted);
 }
 .hero-paper h2 {
@@ -505,7 +506,7 @@
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: 8px;
+  font-size: 10px;
   color: var(--pub-accent);
   margin-top: 19px;
 }
@@ -555,7 +556,7 @@
 }
 .slip-label {
   display: block;
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: 0.14em;
   opacity: 0.7;
   margin-bottom: 6px;
@@ -569,7 +570,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 9px;
+  font-size: 10px;
   margin-top: 13px;
   opacity: 0.85;
 }
@@ -590,10 +591,9 @@
   border-radius: 2px;
 }
 .hero-art-caption {
-  position: absolute;
-  bottom: -18px;
-  left: 40px;
-  right: 0;
+  position: relative;
+  width: calc(100% - var(--slip-offset));
+  margin: 4px 0 0 var(--slip-offset);
   font-size: 10px;
   color: var(--pub-muted);
   display: flex;
@@ -1979,6 +1979,7 @@
     padding-inline: 24px;
   }
   .hero-art {
+    --slip-offset: 24px;
     min-height: 554px;
   }
   .hero-action-slip {
@@ -2059,6 +2060,7 @@
     margin-top: 16px;
   }
   .hero-art {
+    --slip-offset: 10px;
     min-height: 530px;
   }
   .hero-paper {
@@ -2262,6 +2264,7 @@
     margin-top: 19px;
   }
   .hero-art {
+    --slip-offset: 30px;
     max-width: 450px;
     width: 100%;
     margin-inline: auto;
@@ -2780,6 +2783,7 @@
     gap: 12px;
   }
   .hero-art {
+    --slip-offset: 12px;
     min-height: 514px;
   }
   .hero-paper {
@@ -2935,17 +2939,14 @@
 
 /* Hero: switch between the written decision and its source. */
 .public-site .hero-dossier-switch {
-  position: absolute;
-  z-index: 3;
-  top: 53px;
-  left: 58px;
-  display: flex;
+  display: inline-flex;
   gap: 4px;
   background: var(--pub-paper);
   padding: 4px;
+  margin-top: 16px;
+  max-width: 100%;
   border: 1px solid var(--pub-line);
   border-radius: 4px;
-  transform: rotate(-3deg);
 }
 .public-site .hero-dossier-switch button {
   font:
@@ -2982,7 +2983,18 @@
   color: var(--pub-muted);
   font-size: 9px;
 }
+.public-site .hero-art-caption {
+  left: auto;
+  right: auto;
+  bottom: auto;
+}
 .public-site a.hero-action-slip {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: calc(100% - var(--slip-offset));
+  margin: -12px 0 0 var(--slip-offset);
   color: var(--pub-on-action);
   text-decoration: none;
   transition:
@@ -2994,10 +3006,6 @@
   box-shadow: 0 14px 28px rgb(var(--pub-shadow) / 10%);
 }
 @media (max-width: 600px) {
-  .public-site .hero-dossier-switch {
-    top: 46px;
-    left: 32px;
-  }
   .public-site .hero-dossier-switch button {
     font-size: 10px;
     padding: 7px 8px;
