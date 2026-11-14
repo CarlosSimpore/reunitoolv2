@@ -10,7 +10,6 @@ import {
   X,
 } from "lucide-react";
 import { Brand } from "../public/Brand";
-import { SessionDemo } from "../public/SessionDemo";
 import "../../styles/public.css";
 
 interface LandingPageViewProps {
@@ -137,7 +136,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             <div className="hero-actions">
               <a href="#demonstration" className="public-button primary">
                 <Play size={15} fill="currentColor" />
-                Voir une séance en action
+                Découvrir le fonctionnement
               </a>
               <button
                 type="button"
@@ -161,7 +160,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
           <div
             className="hero-art"
-            aria-label="Exemple illustratif : un extrait de compte rendu devient une action suivie"
+            aria-label="Aperçu d’un dossier : un extrait de compte rendu devient une action suivie"
           >
             <div className="hero-art-grid" aria-hidden="true" />
             <div className="hero-dossier-label">
@@ -221,7 +220,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <span>
                     {heroView === "decision"
                       ? "Reliée à l’échange de 08:24"
-                      : "Extrait fictif de la transcription"}
+                      : "Passage de la transcription"}
                   </span>
                   <span>024 / 01</span>
                 </div>
@@ -254,8 +253,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </a>
             <div className="hero-art-caption">
               <span className="caption-dot" />
-              Exemple illustratif · données fictives
-              <a href="#demonstration" aria-label="Explorer cet exemple">
+              De la séance au suivi
+              <a href="#demonstration" aria-label="Découvrir le fonctionnement">
                 <ArrowDown size={16} />
               </a>
             </div>
@@ -277,30 +276,94 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </div>
           </div>
         </div>
+        <section className="public-people-section" aria-labelledby="people-title">
+          <div className="public-container public-people-grid">
+            <figure className="public-people-figure">
+              <div className="public-people-image">
+                <img
+                  src="/images/scene-seance-illustration.webp"
+                  width="1672"
+                  height="941"
+                  loading="lazy"
+                  alt="Illustration d’une séance de travail avec des personnes en tenues traditionnelles burkinabè."
+                />
+              </div>
+              <figcaption>La séance, point de départ du travail collectif.</figcaption>
+            </figure>
+            <div className="public-people-copy">
+              <span className="eyebrow">LE TRAVAIL DE SÉANCE</span>
+              <h2 id="people-title">
+                Se réunir pour décider.
+                <br />
+                <em>Garder le fil pour agir.</em>
+              </h2>
+              <p>
+                Autour de la table, les échanges font avancer les dossiers.
+                Après la séance, REUNItool aide les équipes à retrouver ce qui
+                a été décidé et à donner une suite aux actions.
+              </p>
+              <a href="#demonstration" className="public-story-link">
+                Découvrir le parcours <ArrowRight size={16} />
+              </a>
+            </div>
+          </div>
+        </section>
         <section
           id="demonstration"
           className="public-section public-container demo-section"
           aria-labelledby="demo-title"
         >
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">01 / ESSAYEZ LE PARCOURS</span>
+          <div className="public-journey-grid">
+            <div className="public-journey-intro">
+              <span className="eyebrow">01 / LE PARCOURS DE SÉANCE</span>
               <h2 id="demo-title">
                 De l’échange
                 <br />
                 <em>à l’action.</em>
               </h2>
+              <p>
+                Un même dossier accompagne la séance, sa relecture et le suivi
+                des décisions.
+              </p>
             </div>
-            <p>
-              Retrouvez un échange, relisez la décision et donnez-lui une suite
-              dans cet exemple interactif.
-            </p>
+            <ol className="public-journey-steps">
+              <li><span>01</span><div><h3>Enregistrer la séance</h3><p>Enregistrez une réunion ou importez un fichier audio dans votre espace.</p></div></li>
+              <li><span>02</span><div><h3>Relire le compte rendu</h3><p>Retrouvez les échanges, corrigez le projet et validez la version retenue.</p></div></li>
+              <li><span>03</span><div><h3>Suivre les actions</h3><p>Retrouvez les décisions, leurs responsables et les échéances associées.</p></div></li>
+            </ol>
           </div>
-          <SessionDemo />
-          <p className="demo-disclosure">
-            Exemple interactif de REUNItool. Les modifications
-            restent dans cette page ; aucun enregistrement réel n’est effectué.
-          </p>
+        </section>
+        <section className="public-product-section" aria-labelledby="product-title">
+          <div className="public-container">
+            <div className="public-product-heading">
+              <div>
+                <span className="eyebrow">DANS VOTRE ESPACE DE TRAVAIL</span>
+                <h2 id="product-title">
+                  Un dossier de séance.
+                  <br />
+                  <em>Tout ce qui compte, au même endroit.</em>
+                </h2>
+              </div>
+              <p>
+                Retrouvez le compte rendu, les échanges, les décisions et les
+                actions associés à une même réunion.
+              </p>
+            </div>
+            <figure className="public-product-figure">
+              <div className="public-product-frame" role="region" tabIndex={0} aria-label="Capture de l’application ; défilement horizontal si nécessaire">
+                <img
+                  src="/images/apercu-espace-travail.webp"
+                  width="1100"
+                  height="490"
+                  loading="lazy"
+                  alt="Aperçu d’un dossier de séance avec son ordre du jour, sa décision et son action à suivre."
+                />
+              </div>
+              <figcaption>
+                <span>Votre dossier de séance <span className="public-product-scroll-hint">· Faites défiler la capture</span></span>
+              </figcaption>
+            </figure>
+          </div>
         </section>
         <section id="compte-rendu" className="public-document-section">
           <div className="public-container document-section-grid">
@@ -352,7 +415,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <div className="document-stack-back" aria-hidden="true" />
               <article className="example-document">
                 <div className="example-doc-header">
-                  <span>EXEMPLE DE DOCUMENT</span>
+                  <span>COMPTE RENDU DE SÉANCE</span>
                   <span>01 — 01</span>
                 </div>
                 <span className="example-doc-org">Secrétariat général</span>
@@ -383,7 +446,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   <span>Échéance : 28 octobre</span>
                 </div>
                 <div className="example-doc-footer">
-                  <span>Contenu fictif à titre d’illustration</span>
+                  <span>Réunion de coordination</span>
                   <FileText size={15} />
                 </div>
               </article>

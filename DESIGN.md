@@ -30,9 +30,9 @@ Contrastes calculés pour ces couples de tokens : texte sur fond clair 13,34:1 ;
 
 ## Composition
 
-Hero asymétrique, titre ample et dossier en perspective CSS. Les ombres donnent de la profondeur au papier, pas à chaque bloc. Rythme de page : promesse → exploration → exemple documentaire → règles de travail → création d’espace. Le menu mobile garde la marque et la connexion accessibles à 320 px.
+Hero asymétrique, titre ample et dossier en perspective CSS. Les ombres donnent de la profondeur au papier, pas à chaque bloc. Rythme de page : promesse → contexte de séance → parcours → aperçu de l’application → document → règles de travail → création d’espace. Le menu mobile garde la marque et la connexion accessibles à 320 px.
 
-Le simulateur présente un seul cas fictif cohérent. Il permet une modification réelle de l’état local, sans appels aux API métier. Chaque étape doit conserver son contexte et donner un prochain geste clair. L’exemple reste explicitement distinct d’un compte rendu réel.
+Le parcours public décrit les étapes sans proposer de fausses actions de validation ou de sauvegarde. La capture est issue de l’interface de l’application sur un environnement local avec des données de test ; la scène de réunion est une illustration générée. Elles ne constituent ni une référence client ni une preuve de déploiement institutionnel. Sur mobile, la capture peut défiler horizontalement.
 
 ## Formulaires et mouvement
 
@@ -48,4 +48,4 @@ L’hébergement, les prestataires, la conservation, l’identité juridique et 
 
 `workspace.css` reprend les mêmes tokens au sein de `.public-site.workspace-shell`. Navigation latérale de 252 px sur ordinateur, tiroir sous 900 px et barre d’outils compacte sur téléphone. Les titres structurants gardent Instrument Serif ; tableaux, formulaires et métadonnées utilisent Public Sans. Les contenus longs du dossier passent avant les outils, qui occupent une ligne distincte. Les couleurs d’erreur et de confidentialité gardent leur sens.
 
-Les changements métier exigent une réponse serveur acceptée avant tout message de réussite. Une liste n’est pas un dossier complet : le détail doit être chargé, avec un état d’attente, d’erreur et une possibilité de réessayer. Les versions et statuts proviennent du serveur. La simulation publique est isolée dans un reducer testable et n’appelle aucune API métier.
+Les changements métier exigent une réponse serveur acceptée avant tout message de réussite. Une liste n’est pas un dossier complet : le détail doit être chargé, avec un état d’attente, d’erreur et une possibilité de réessayer. Les versions et statuts proviennent du serveur. Le parcours de présentation public décrit les étapes sans effectuer d’action métier.
