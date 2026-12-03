@@ -109,13 +109,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = currentUser
-      ? "REUNItool — Espace de travail"
-      : unauthView === "login"
-        ? "Connexion — REUNItool"
-        : unauthView === "register"
-          ? "Créer une organisation — REUNItool"
-          : "REUNItool — De la séance aux décisions suivies";
+    document.title = "REUNItool";
     if (currentUser || isAuthLoading) return;
     const frame = requestAnimationFrame(() => {
       const title = document.querySelector<HTMLElement>(

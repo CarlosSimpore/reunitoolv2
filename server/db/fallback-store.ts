@@ -1,6 +1,8 @@
 import { OfficialReportLockedError } from './errors';
 // server/db/fallback-store.ts
 import crypto from 'node:crypto';
+import path from 'node:path';
+import { JsonFile } from '../json-file';
 import type { IMeetingRepository } from './repository';
 import type {
   AuditEventType,
@@ -22,6 +24,20 @@ import type {
 } from './types';
 import type { Meeting } from '../../src/types/meeting';
 
+interface PersistedFallbackState {
+  organisations: DbOrganisation[];
+  structures: DbStructure[];
+  users: DbUtilisateur[];
+  sessions: [string, DbSession][];
+  reunions: DbReunion[];
+  comptesRendus: [string, DbCompteRendu][];
+  crVersions: [string, any[]][];
+  kanbanTasks: DbTacheKanban[];
+  templates: DbDocumentTemplate[];
+  fichiers: DbFichierSession[];
+  auditEvents: DbAuditEvent[];
+}
+
 export class FallbackMeetingRepository implements IMeetingRepository {
   private organisations: Map<string, DbOrganisation> = new Map();
   private structures: Map<string, DbStructure> = new Map();
@@ -34,9 +50,69 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   private templates: Map<string, DbDocumentTemplate> = new Map(); // key = template_id
   private fichiers: Map<string, DbFichierSession> = new Map(); // key = file_id
   private auditEvents: Map<string, DbAuditEvent> = new Map(); // key = audit_id
+  private readonly storeFile?: JsonFile<PersistedFallbackState>;
 
   constructor() {
     this.seedDefaultData();
+    const isTest = process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT);
+    const isProd = process.env.NODE_ENV === 'production';
+    if (!isTest && !isProd) {
+      const dataDir = path.resolve(process.cwd(), process.env.DATA_DIR || 'data');
+      this.storeFile = new JsonFile<PersistedFallbackState>(
+        path.join(dataDir, 'local-store.json'),
+        {
+          organisations: [],
+          structures: [],
+          users: [],
+          sessions: [],
+          reunions: [],
+          comptesRendus: [],
+          crVersions: [],
+          kanbanTasks: [],
+          templates: [],
+          fichiers: [],
+          auditEvents: []
+        }
+      );
+      this.loadFromDisk();
+    }
+  }
+
+  private loadFromDisk() {
+    if (!this.storeFile) return;
+    const state = this.storeFile.read();
+    for (const o of state.organisations || []) this.organisations.set(o.id, o);
+    for (const s of state.structures || []) this.structures.set(s.id, s);
+    for (const u of state.users || []) this.users.set(u.id, u);
+    for (const [k, v] of state.sessions || []) this.sessions.set(k, v);
+    for (const r of state.reunions || []) this.reunions.set(r.id, r);
+    for (const [k, v] of state.comptesRendus || []) this.comptesRendus.set(k, v);
+    for (const [k, v] of state.crVersions || []) this.crVersions.set(k, v);
+    for (const t of state.kanbanTasks || []) this.kanbanTasks.set(t.id, t);
+    for (const tpl of state.templates || []) this.templates.set(tpl.id, tpl);
+    for (const f of state.fichiers || []) this.fichiers.set(f.id, f);
+    for (const a of state.auditEvents || []) this.auditEvents.set(a.id, a);
+  }
+
+  private persist() {
+    if (!this.storeFile) return;
+    try {
+      this.storeFile.write({
+        organisations: Array.from(this.organisations.values()),
+        structures: Array.from(this.structures.values()),
+        users: Array.from(this.users.values()),
+        sessions: Array.from(this.sessions.entries()),
+        reunions: Array.from(this.reunions.values()),
+        comptesRendus: Array.from(this.comptesRendus.entries()),
+        crVersions: Array.from(this.crVersions.entries()),
+        kanbanTasks: Array.from(this.kanbanTasks.values()),
+        templates: Array.from(this.templates.values()),
+        fichiers: Array.from(this.fichiers.values()),
+        auditEvents: Array.from(this.auditEvents.values())
+      });
+    } catch (err) {
+      console.warn('[FallbackMeetingRepository] Persist warning:', err);
+    }
   }
 
   private seedDefaultData() {
@@ -312,6 +388,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       updated_at: now
     };
     this.reunions.set(id, reunion);
+    this.persist();
     return reunion;
   }
 
@@ -408,8 +485,10 @@ export class FallbackMeetingRepository implements IMeetingRepository {
         decisions,
         recommendations: Array.from(this.kanbanTasks.values()).filter(k => k.reunion_id === r.id)
           .sort((a, b) => (a.ordre_affichage || 0) - (b.ordre_affichage || 0))
-          .map(k => ({ id: k.id, recommendation: k.titre, responsible: k.responsable_nom,
-            due_date: k.echeance, priority: k.priorite, status: k.statut === 'TERMINE' ? 'done' as const : 'todo' as const })),
+          .map(k => ({
+            id: k.id, recommendation: k.titre, responsible: k.responsable_nom,
+            due_date: k.echeance, priority: k.priorite, status: k.statut === 'TERMINE' ? 'done' as const : 'todo' as const
+          })),
         statut: r.statut,
         ordre_du_jour: r.ordre_du_jour,
         document_template_id: r.document_template_id,
@@ -438,6 +517,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     reunion.statut = statut;
     reunion.processing_error = processingError;
     reunion.updated_at = new Date().toISOString();
+    this.persist();
     return true;
   }
 
@@ -454,6 +534,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.ordre_du_jour !== undefined) reunion.ordre_du_jour = updates.ordre_du_jour;
     if (updates.statut !== undefined) reunion.statut = updates.statut;
     reunion.updated_at = new Date().toISOString();
+    this.persist();
     return reunion;
   }
 
@@ -479,6 +560,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       reunion.statut = 'ECHEC_IA';
       reunion.processing_error = payload.error || 'Échec du traitement n8n';
       reunion.updated_at = new Date().toISOString();
+      this.persist();
       return { success: false, reunionId: reunion.id, orgId: reunion.organisation_id };
     }
 
@@ -546,6 +628,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       });
     });
 
+    this.persist();
     return { success: true, reunionId: reunion.id, orgId: reunion.organisation_id };
   }
 
@@ -585,6 +668,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
           reunion.updated_at = new Date().toISOString();
         }
       }
+      this.persist();
       return cr;
     }
 
@@ -620,6 +704,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     });
     this.crVersions.set(reunionId, versions);
 
+    this.persist();
     return cr;
   }
 
@@ -637,6 +722,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const task = this.kanbanTasks.get(taskId);
     if (!task) return false;
     task.statut = statut;
+    this.persist();
     return true;
   }
 
@@ -652,6 +738,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.responsable_nom !== undefined) task.responsable_nom = updates.responsable_nom;
     if (updates.echeance !== undefined) task.echeance = updates.echeance;
     if (updates.priorite !== undefined) task.priorite = updates.priorite;
+    this.persist();
     return task;
   }
 
@@ -699,6 +786,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       created_at: new Date().toISOString()
     };
     this.users.set(id, user);
+    this.persist();
     return user;
   }
 
@@ -719,6 +807,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const user = this.users.get(userId);
     if (!user || user.organisation_id !== context.orgId) return false;
     user.actif = actif;
+    this.persist();
     return true;
   }
 
@@ -733,6 +822,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       created_at: new Date().toISOString()
     };
     this.sessions.set(tokenHash, session);
+    this.persist();
     return session;
   }
 
@@ -741,6 +831,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (!session) return null;
     if (new Date(session.expires_at).getTime() <= Date.now()) {
       this.sessions.delete(tokenHash);
+      this.persist();
       return null;
     }
 
@@ -760,7 +851,9 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   }
 
   async deleteSession(tokenHash: string): Promise<boolean> {
-    return this.sessions.delete(tokenHash);
+    const deleted = this.sessions.delete(tokenHash);
+    if (deleted) this.persist();
+    return deleted;
   }
 
   async revokeUserSessions(userId: string): Promise<boolean> {
@@ -771,6 +864,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
         deleted = true;
       }
     }
+    if (deleted) this.persist();
     return deleted;
   }
 
@@ -778,6 +872,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const user = this.users.get(userId);
     if (!user) return false;
     user.password_hash = passwordHash;
+    this.persist();
     return true;
   }
 
@@ -785,6 +880,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const user = this.users.get(userId);
     if (!user || user.organisation_id !== context.orgId) return false;
     user.role = role;
+    this.persist();
     return true;
   }
 
@@ -809,6 +905,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       created_at: new Date().toISOString()
     };
     this.organisations.set(id, org);
+    this.persist();
     return org;
   }
 
@@ -816,6 +913,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const org = this.organisations.get(orgId);
     if (!org) return false;
     org.audio_retention_days = days;
+    this.persist();
     return true;
   }
 
@@ -841,6 +939,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       created_at: new Date().toISOString()
     };
     this.structures.set(id, structure);
+    this.persist();
     return structure;
   }
 
@@ -867,13 +966,16 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.sigle !== undefined) s.sigle = updates.sigle.trim().toUpperCase();
     if (updates.description !== undefined) s.description = updates.description;
     if (updates.actif !== undefined) s.actif = updates.actif;
+    this.persist();
     return s;
   }
 
   async deleteStructure(context: TenantContext, id: string): Promise<boolean> {
     const s = this.structures.get(id);
     if (!s || s.organisation_id !== context.orgId) return false;
-    return this.structures.delete(id);
+    const deleted = this.structures.delete(id);
+    if (deleted) this.persist();
+    return deleted;
   }
 
   // Meeting Attachments
@@ -910,6 +1012,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       created_at: new Date().toISOString()
     };
     this.fichiers.set(id, file);
+    this.persist();
     return file;
   }
 
@@ -928,7 +1031,9 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (!file || file.reunion_id !== reunionId) return false;
     const reunion = this.reunions.get(reunionId);
     if (!reunion || reunion.organisation_id !== context.orgId) return false;
-    return this.fichiers.delete(fileId);
+    const deleted = this.fichiers.delete(fileId);
+    if (deleted) this.persist();
+    return deleted;
   }
 
   async getFichierSession(context: TenantContext, fileId: string): Promise<DbFichierSession | null> {
@@ -951,6 +1056,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (!reunion || reunion.organisation_id !== context.orgId) return null;
     if (updates.inclure_ia !== undefined) file.inclure_ia = updates.inclure_ia;
     if (updates.type_fichier !== undefined) file.type_fichier = updates.type_fichier;
+    this.persist();
     return file;
   }
 
@@ -986,6 +1092,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       updated_at: now
     };
     this.templates.set(id, template);
+    this.persist();
     return template;
   }
 
@@ -1013,6 +1120,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.document_type !== undefined) t.document_type = updates.document_type;
     if (updates.active !== undefined) t.active = updates.active;
     t.updated_at = new Date().toISOString();
+    this.persist();
     return t;
   }
 
@@ -1029,6 +1137,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (params.mime_type) t.mime_type = params.mime_type;
     t.version = nextVersion;
     t.updated_at = new Date().toISOString();
+    this.persist();
     return t;
   }
 
@@ -1039,7 +1148,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     const todayStr = now.toISOString().split('T')[0];
 
     const orgReunions = Array.from(this.reunions.values()).filter(r => r.organisation_id === context.orgId);
-    
+
     const meetingsThisMonth = orgReunions.filter(r => {
       const d = new Date(r.date_reunion);
       return !isNaN(d.getTime()) && d.getMonth() === currentMonth && d.getFullYear() === currentYear;
@@ -1047,7 +1156,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
 
     const toReview = orgReunions.filter(r => r.statut === 'A_REVISER').length;
 
-    const overdueActions = Array.from(this.kanbanTasks.values()).filter(t => 
+    const overdueActions = Array.from(this.kanbanTasks.values()).filter(t =>
       t.organisation_id === context.orgId &&
       t.statut !== 'TERMINE' &&
       t.echeance &&
@@ -1090,6 +1199,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
       created_at: new Date().toISOString()
     };
     this.auditEvents.set(id, audit);
+    this.persist();
     return audit;
   }
 

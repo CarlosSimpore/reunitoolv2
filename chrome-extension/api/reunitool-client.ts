@@ -89,7 +89,7 @@ export class ReunitoolExtensionClient {
           try {
             const errData = JSON.parse(xhr.responseText);
             if (errData.error) errorMsg = errData.error;
-          } catch {}
+          } catch { }
           reject(new Error(errorMsg));
         }
       };
@@ -124,5 +124,4 @@ export class ReunitoolExtensionClient {
     }
   }
 }
-
 export const reunitoolClient = new ReunitoolExtensionClient();

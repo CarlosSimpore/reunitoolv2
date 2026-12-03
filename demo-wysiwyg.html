@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="fr" class="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>REUNItool — Démonstration Éditeur Riche WYSIWYG (vs Textarea)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.js"></script>
+  <style>
+    :root {
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-toolbar: #ffffff;
+      --border: #e2e8f0;
+      --border-focus: #6366f1;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --text-faint: #94a3b8;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --primary-light: #eef2ff;
+      --accent: #0ea5e9;
+      --badge-bg: #f1f5f9;
+      --badge-text: #475569;
+      --highlight: #fef08a;
+      --danger: #ef4444;
+      --success: #10b981;
+      --card-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+      --toolbar-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+    }
+
+    html.dark {
+      --bg-page: #090d16;
+      --bg-card: #0f172a;
+      --bg-toolbar: #131d35;
+      --border: #1e293b;
+      --border-focus: #818cf8;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-faint: #64748b;
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --primary-light: #1e1b4b;
+      --accent: #38bdf8;
+      --badge-bg: #1e293b;
+      --badge-text: #cbd5e1;
+      --highlight: #854d0e;
+      --card-shadow: 0 4px 20px -2px rgb(0 0 0 / 0.5);
+      --toolbar-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.6);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    /* Top Navigation Banner */
+    .top-header {
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Comparison Switcher */
+    .view-toggle {
+      background: var(--badge-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 4px;
+      display: flex;
+      gap: 4px;
+    }
+
+    .view-toggle button {
+      padding: 6px 14px;
+      border-radius: 7px;
+      border: none;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      background: transparent;
+      color: var(--text-muted);
+    }
+
+    .view-toggle button.active {
+      background: var(--bg-card);
+      color: var(--primary);
+      box-shadow: 0 2px 4px rgba(0,0,0,0.06);
+    }
+
+    .theme-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .theme-btn:hover {
+      color: var(--text-main);
+      border-color: var(--border-focus);
+    }
+
+    /* Main Container */
+    .main-layout {
+      max-width: 1080px;
+      width: 100%;
+      margin: 24px auto;
+      padding: 0 20px 60px;
+      flex: 1;
+    }
+
+    /* Info Callout */
+    .callout-badge {
+      background: linear-gradient(90deg, rgba(79, 70, 229, 0.08) 0%, rgba(14, 165, 233, 0.08) 100%);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      border-radius: 12px;
+      padding: 12px 18px;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .callout-text h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .callout-text p {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Editor Container */
+    .editor-wrapper {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .editor-wrapper:focus-within {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15), var(--card-shadow);
+    }
+
+    /* Sticky Toolbar */
+    .toolbar-container {
+      background: var(--bg-toolbar);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      position: sticky;
+      top: 61px;
+      z-index: 40;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding-right: 6px;
+      margin-right: 4px;
+      border-right: 1px solid var(--border);
+    }
+
+    .toolbar-group:last-child {
+      border-right: none;
+      padding-right: 0;
+      margin-right: 0;
+      margin-left: auto;
+    }
+
+    .tool-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.1s ease;
+    }
+
+    .tool-btn:hover {
+      background: var(--badge-bg);
+      color: var(--text-main);
+    }
+
+    .tool-btn.active {
+      background: var(--primary-light);
+      color: var(--primary);
+      border-color: rgba(99, 102, 241, 0.3);
+    }
+
+    .tool-select {
+      height: 32px;
+      padding: 0 8px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      cursor: pointer;
+      outline: none;
+    }
+
+    .tool-select:hover {
+      border-color: var(--border-focus);
+    }
+
+    /* Document Sheet styling (Paper-like feel) */
+    .document-body {
+      padding: 48px 56px;
+      min-height: 600px;
+      font-size: 14px;
+      line-height: 1.75;
+      outline: none;
+      color: var(--text-main);
+    }
+
+    /* Rich content typography inside editor */
+    .document-body h1 {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-top: 24px;
+      margin-bottom: 12px;
+      color: var(--text-main);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .document-body h2 {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-top: 28px;
+      margin-bottom: 10px;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .document-body h3 {
+      font-size: 15px;
+      font-weight: 700;
+      margin-top: 20px;
+      margin-bottom: 8px;
+      color: var(--text-main);
+    }
+
+    .document-body p {
+      margin-bottom: 14px;
+      color: var(--text-main);
+    }
+
+    .document-body ul, .document-body ol {
+      margin-left: 24px;
+      margin-bottom: 16px;
+    }
+
+    .document-body li {
+      margin-bottom: 6px;
+    }
+
+    .document-body blockquote {
+      border-left: 4px solid var(--primary);
+      background: var(--primary-light);
+      padding: 12px 18px;
+      border-radius: 0 8px 8px 0;
+      margin: 16px 0;
+      font-style: italic;
+      color: var(--text-main);
+    }
+
+    .document-body mark {
+      background-color: var(--highlight);
+      color: inherit;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    /* Task list checkboxes */
+    .task-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 8px;
+      list-style-type: none;
+    }
+
+    .task-item input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin-top: 4px;
+      cursor: pointer;
+      accent-color: var(--primary);
+    }
+
+    .task-item.done span {
+      text-decoration: line-through;
+      color: var(--text-faint);
+    }
+
+    /* Decision Callout Card */
+    .decision-box {
+      border: 1px solid #10b981;
+      background: rgba(16, 185, 129, 0.08);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 18px 0;
+    }
+
+    .decision-box-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #059669;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    /* Risk Callout Card */
+    .risk-box {
+      border: 1px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.08);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 18px 0;
+    }
+
+    .risk-box-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #d97706;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    /* Old Textarea Simulation */
+    .textarea-view {
+      display: none;
+      padding: 24px;
+    }
+
+    .old-textarea {
+      width: 100%;
+      height: 550px;
+      padding: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--badge-bg);
+      color: var(--text-main);
+      outline: none;
+      resize: vertical;
+    }
+
+    /* Bottom Status Bar */
+    .editor-footer {
+      border-top: 1px solid var(--border);
+      padding: 10px 18px;
+      background: var(--bg-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--success);
+      font-weight: 600;
+    }
+
+    .action-btn {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+
+    .action-btn:hover {
+      border-color: var(--border-focus);
+      background: var(--badge-bg);
+    }
+
+    .action-btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: white;
+    }
+
+    .action-btn.primary:hover {
+      background: var(--primary-hover);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header class="top-header">
+    <div class="brand">
+      <div class="brand-logo">
+        <i data-lucide="sparkles" style="width: 20px; height: 20px;"></i>
+      </div>
+      <div>
+        <div class="brand-title">REUNItool — Démonstration WYSIWYG</div>
+        <div class="brand-sub">Composant d'Édition Riche (TipTap/ProseMirror) pour Compte Rendu Officiel</div>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <!-- Old vs New Toggle -->
+      <div class="view-toggle">
+        <button id="btn-mode-wysiwyg" class="active" onclick="switchMode('wysiwyg')">
+          <i data-lucide="edit-3" style="width: 14px; height: 14px;"></i>
+          <span>Mode Riche (WYSIWYG)</span>
+        </button>
+        <button id="btn-mode-textarea" onclick="switchMode('textarea')">
+          <i data-lucide="code" style="width: 14px; height: 14px;"></i>
+          <span>Mode Ancien (Textarea brut)</span>
+        </button>
+      </div>
+
+      <!-- Theme Switcher -->
+      <button class="theme-btn" onclick="toggleTheme()" title="Basculer Mode Sombre / Clair">
+        <i data-lucide="sun" id="theme-icon" style="width: 16px; height: 16px;"></i>
+      </button>
+
+      <button class="action-btn primary" onclick="exportDoc()">
+        <i data-lucide="download" style="width: 14px; height: 14px;"></i>
+        <span>Exporter (.docx / PDF)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main-layout">
+    
+    <!-- Explanatory Badge -->
+    <div class="callout-badge">
+      <div class="callout-text">
+        <h4>
+          <i data-lucide="info" style="width: 16px; height: 16px;"></i>
+          <span>Aperçu de la transformation demandée par le Cahier des Charges (§6.1)</span>
+        </h4>
+        <p>
+          Comparez en un clic le <strong>Mode Riche (TipTap)</strong> avec le <strong>Mode Ancien (Textarea)</strong>. 
+          Les directeurs de cabinet disposent désormais d'une barre d'outils complète, de cases à cocher interactives, de blocs de décisions et d'un surlignage officiel.
+        </p>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button class="action-btn" onclick="insertDecisionBox()">
+          <i data-lucide="check-circle" style="width: 14px; height: 14px; color: #10b981;"></i>
+          <span>+ Insérer Décision</span>
+        </button>
+        <button class="action-btn" onclick="insertRiskBox()">
+          <i data-lucide="alert-triangle" style="width: 14px; height: 14px; color: #f59e0b;"></i>
+          <span>+ Insérer Risque</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- The Editor Container -->
+    <div class="editor-wrapper">
+      
+      <!-- Sticky WYSIWYG Toolbar -->
+      <div class="toolbar-container" id="editor-toolbar">
+        
+        <!-- Undo / Redo -->
+        <div class="toolbar-group">
+          <button class="tool-btn" onclick="formatDoc('undo')" title="Annuler (Ctrl+Z)">
+            <i data-lucide="undo" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="formatDoc('redo')" title="Rétablir (Ctrl+Y)">
+            <i data-lucide="redo" style="width: 15px; height: 15px;"></i>
+          </button>
+        </div>
+
+        <!-- Headings selector -->
+        <div class="toolbar-group">
+          <select class="tool-select" id="heading-select" onchange="formatHeading(this.value)" title="Style de paragraphe">
+            <option value="p">Paragraphe normal</option>
+            <option value="h1">Titre principal (H1)</option>
+            <option value="h2">Titre de section (H2)</option>
+            <option value="h3">Sous-titre (H3)</option>
+          </select>
+        </div>
+
+        <!-- Inline Formats -->
+        <div class="toolbar-group">
+          <button class="tool-btn" id="btn-bold" onclick="formatDoc('bold')" title="Gras (Ctrl+B)">
+            <i data-lucide="bold" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" id="btn-italic" onclick="formatDoc('italic')" title="Italique (Ctrl+I)">
+            <i data-lucide="italic" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" id="btn-underline" onclick="formatDoc('underline')" title="Souligné (Ctrl+U)">
+            <i data-lucide="underline" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" id="btn-strike" onclick="formatDoc('strikeThrough')" title="Barré">
+            <i data-lucide="strikethrough" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" id="btn-hilite" onclick="toggleHighlight()" title="Surligner en jaune">
+            <i data-lucide="highlighter" style="width: 15px; height: 15px;"></i>
+          </button>
+        </div>
+
+        <!-- Lists & Structure -->
+        <div class="toolbar-group">
+          <button class="tool-btn" onclick="formatDoc('insertUnorderedList')" title="Liste à puces">
+            <i data-lucide="list" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="formatDoc('insertOrderedList')" title="Liste numérotée">
+            <i data-lucide="list-ordered" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="insertChecklist()" title="Liste de tâches (Checklist)">
+            <i data-lucide="check-square" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="formatBlockquote()" title="Citation / Bloc en retrait">
+            <i data-lucide="quote" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="formatDoc('insertHorizontalRule')" title="Ligne de séparation">
+            <i data-lucide="minus" style="width: 15px; height: 15px;"></i>
+          </button>
+        </div>
+
+        <!-- Alignment -->
+        <div class="toolbar-group">
+          <button class="tool-btn" onclick="formatDoc('justifyLeft')" title="Aligner à gauche">
+            <i data-lucide="align-left" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="formatDoc('justifyCenter')" title="Centrer">
+            <i data-lucide="align-center" style="width: 15px; height: 15px;"></i>
+          </button>
+          <button class="tool-btn" onclick="formatDoc('justifyRight')" title="Aligner à droite">
+            <i data-lucide="align-right" style="width: 15px; height: 15px;"></i>
+          </button>
+        </div>
+
+        <!-- Quick actions -->
+        <div class="toolbar-group">
+          <button class="tool-btn" onclick="formatDoc('removeFormat')" title="Effacer la mise en forme">
+            <i data-lucide="remove-formatting" style="width: 15px; height: 15px;"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode 1: Rich WYSIWYG Document Sheet -->
+      <div 
+        id="wysiwyg-content" 
+        class="document-body" 
+        contenteditable="true" 
+        spellcheck="true"
+        oninput="updateStats()"
+      >
+        <p style="text-align: center; color: #64748b; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 4px;">
+          RÉPUBLIQUE DE CÔTE D'IVOIRE · MINISTÈRE DE LA SANTÉ
+        </p>
+        <h1 style="text-align: center; border: none; margin-top: 4px; padding-bottom: 0;">
+          PROCÈS-VERBAL OFFICIEL DU COMITÉ DE DIRECTION
+        </h1>
+        <p style="text-align: center; font-size: 12px; color: #64748b; margin-bottom: 24px;">
+          Séance ordinaire du 19 Octobre 2026 · Salle du Conseil & Visioconférence
+        </p>
+
+        <hr style="border: none; border-top: 1px solid var(--border); margin: 20px 0;">
+
+        <h2>1. Contexte & Ordre du Jour</h2>
+        <p>
+          La séance est ouverte à 09h30 sous la présidence effective du <strong>Directeur de Cabinet</strong>. 
+          L'ordre du jour arrêté comporte trois points stratégiques prioritaires :
+        </p>
+        <ul>
+          <li>Validation de l'allocation budgétaire pour l'infrastructure numérique souveraine.</li>
+          <li>Raccordement des directions régionales de la santé à la plateforme d'intelligence de séances.</li>
+          <li>Mise en conformité des processus de conservation et de chiffrement des données de santé.</li>
+        </ul>
+
+        <h2>2. Décisions Stratégiques Validées</h2>
+        <p>
+          Après recueil des avis des directeurs centraux, les arbitrages suivants ont été solennellement adoptés :
+        </p>
+
+        <!-- Official Decision Callout -->
+        <div class="decision-box">
+          <div class="decision-box-title">
+            <i data-lucide="check-circle-2" style="width: 14px; height: 14px;"></i>
+            <span>Décision n° 2026-CODIR-04</span>
+          </div>
+          <p style="margin-bottom: 0; font-weight: 600;">
+            Adoption sans réserve de l'enveloppe de déploiement pour la Direction des Systèmes d'Information (DSI). 
+            Les postes clients devront être équipés de l'extension certifiée avant la fin du trimestre.
+          </p>
+        </div>
+
+        <!-- Risk Callout -->
+        <div class="risk-box">
+          <div class="risk-box-title">
+            <i data-lucide="alert-triangle" style="width: 14px; height: 14px;"></i>
+            <span>Point de vigilance & Risque Logistique</span>
+          </div>
+          <p style="margin-bottom: 0;">
+            Risque d'approvisionnement sur les micro-serveurs sécurisés dans 3 directions territoriales isolées. 
+            Activation immédiate du canal Google Drive de secours pour la transmission des enregistrements.
+          </p>
+        </div>
+
+        <h2>3. Matrice des Actions à Exécuter (Kanban)</h2>
+        <p>
+          Les actions ci-dessous ont été affectées nominativement avec échéance ferme :
+        </p>
+        <ul style="list-style: none; margin-left: 0;">
+          <li class="task-item">
+            <input type="checkbox" onchange="toggleTask(this)">
+            <span><strong>DSI :</strong> Finaliser le raccordement du webhook n8n avec la clé secrète partagée d'ici le 25 octobre.</span>
+          </li>
+          <li class="task-item">
+            <input type="checkbox" checked onchange="toggleTask(this)">
+            <span style="text-decoration: line-through; color: var(--text-faint);"><strong>DAF :</strong> Notifier la décision budgétaire au contrôleur financier ministériel.</span>
+          </li>
+          <li class="task-item">
+            <input type="checkbox" onchange="toggleTask(this)">
+            <span><strong>Cabinet :</strong> Diffuser la version Word certifiée (.docx) aux 12 membres permanents du comité.</span>
+          </li>
+        </ul>
+
+        <blockquote>
+          « Le présent procès-verbal a été relu, amendé et verrouillé par le Directeur de Cabinet pour valoir ce que de droit. »
+        </blockquote>
+      </div>
+
+      <!-- Mode 2: The Old Raw Textarea for comparison -->
+      <div id="textarea-content" class="textarea-view">
+        <p style="font-size: 12px; color: var(--danger); font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+          <i data-lucide="alert-circle" style="width: 16px; height: 16px;"></i>
+          <span>Voici le composant &lt;textarea&gt; brut actuel de REUNItool (sans mise en page, ni gras, ni cases à cocher) :</span>
+        </p>
+        <textarea class="old-textarea" readonly>RÉPUBLIQUE DE CÔTE D'IVOIRE · MINISTÈRE DE LA SANTÉ
+PROCÈS-VERBAL OFFICIEL DU COMITÉ DE DIRECTION
+Séance ordinaire du 19 Octobre 2026
+
+1. Contexte & Ordre du Jour
+La séance est ouverte à 09h30 sous la présidence effective du Directeur de Cabinet.
+- Validation de l'allocation budgétaire pour l'infrastructure numérique souveraine.
+- Raccordement des directions régionales de la santé à la plateforme d'intelligence de séances.
+- Mise en conformité des processus de conservation et de chiffrement des données de santé.
+
+2. Décisions Stratégiques Validées
+Décision n° 2026-CODIR-04 :
+Adoption sans réserve de l'enveloppe de déploiement pour la DSI.
+
+Point de vigilance :
+Risque d'approvisionnement sur les micro-serveurs sécurisés dans 3 directions territoriales.
+
+3. Actions à exécuter :
+[ ] DSI : Finaliser le raccordement du webhook n8n avec la clé secrète d'ici le 25 octobre.
+[X] DAF : Notifier la décision budgétaire au contrôleur financier ministériel.
+[ ] Cabinet : Diffuser la version Word certifiée aux 12 membres permanents.</textarea>
+      </div>
+
+      <!-- Live Footer / Metadata -->
+      <footer class="editor-footer">
+        <div class="footer-left">
+          <span>Mots : <strong id="stat-words" style="color: var(--text-main);">186</strong></span>
+          <span>Caractères : <strong id="stat-chars" style="color: var(--text-main);">1 342</strong></span>
+          <span>Lecture estimée : <strong>~1 min</strong></span>
+        </div>
+        <div class="footer-right">
+          <i data-lucide="cloud-check" style="width: 14px; height: 14px;"></i>
+          <span>Enregistré automatiquement</span>
+        </div>
+      </footer>
+
+    </div>
+  </main>
+
+  <script>
+    // Initialize icons
+    lucide.createIcons();
+
+    // Stats counter
+    function updateStats() {
+      const editor = document.getElementById('wysiwyg-content');
+      const text = editor.innerText || '';
+      const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+      const chars = text.length;
+
+      document.getElementById('stat-words').innerText = words;
+      document.getElementById('stat-chars').innerText = chars;
+    }
+
+    // Basic ExecCommand wrappers for zero-dependency standalone demo
+    function formatDoc(cmd, val = null) {
+      document.execCommand(cmd, false, val);
+      document.getElementById('wysiwyg-content').focus();
+      updateStats();
+    }
+
+    function formatHeading(tag) {
+      if (tag === 'p') {
+        document.execCommand('formatBlock', false, '<p>');
+      } else {
+        document.execCommand('formatBlock', false, `<${tag}>`);
+      }
+      document.getElementById('wysiwyg-content').focus();
+    }
+
+    function toggleHighlight() {
+      const selection = window.getSelection();
+      if (!selection.rangeCount) return;
+      document.execCommand('hiliteColor', false, '#fef08a');
+      document.getElementById('wysiwyg-content').focus();
+    }
+
+    function formatBlockquote() {
+      document.execCommand('formatBlock', false, '<blockquote>');
+    }
+
+    function insertChecklist() {
+      const html = `
+        <ul style="list-style: none; margin-left: 0;">
+          <li class="task-item">
+            <input type="checkbox" onchange="toggleTask(this)">
+            <span>Nouvelle tâche ministérielle...</span>
+          </li>
+        </ul>
+      `;
+      document.execCommand('insertHTML', false, html);
+    }
+
+    function insertDecisionBox() {
+      const html = `
+        <div class="decision-box">
+          <div class="decision-box-title">
+            <svg style="width:14px;height:14px;stroke:currentColor;fill:none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <span>Décision Officielle Actée</span>
+          </div>
+          <p style="margin-bottom:0; font-weight:600;">Formulez ici l'arbitrage rendu lors de la séance...</p>
+        </div>
+      `;
+      document.execCommand('insertHTML', false, html);
+      lucide.createIcons();
+    }
+
+    function insertRiskBox() {
+      const html = `
+        <div class="risk-box">
+          <div class="risk-box-title">
+            <svg style="width:14px;height:14px;stroke:currentColor;fill:none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+            <span>Point de Vigilance & Alerte</span>
+          </div>
+          <p style="margin-bottom:0;">Décrivez ici le risque identifié...</p>
+        </div>
+      `;
+      document.execCommand('insertHTML', false, html);
+      lucide.createIcons();
+    }
+
+    function toggleTask(checkbox) {
+      const span = checkbox.nextElementSibling;
+      if (checkbox.checked) {
+        span.style.textDecoration = 'line-through';
+        span.style.color = 'var(--text-faint)';
+      } else {
+        span.style.textDecoration = 'none';
+        span.style.color = 'var(--text-main)';
+      }
+    }
+
+    // Mode Switcher (Old vs New)
+    function switchMode(mode) {
+      const wysiwygSection = document.getElementById('wysiwyg-content');
+      const textareaSection = document.getElementById('textarea-content');
+      const toolbar = document.getElementById('editor-toolbar');
+      const btnWysiwyg = document.getElementById('btn-mode-wysiwyg');
+      const btnTextarea = document.getElementById('btn-mode-textarea');
+
+      if (mode === 'wysiwyg') {
+        wysiwygSection.style.display = 'block';
+        textareaSection.style.display = 'none';
+        toolbar.style.display = 'flex';
+        btnWysiwyg.classList.add('active');
+        btnTextarea.classList.remove('active');
+      } else {
+        wysiwygSection.style.display = 'none';
+        textareaSection.style.display = 'block';
+        toolbar.style.display = 'none';
+        btnWysiwyg.classList.remove('active');
+        btnTextarea.classList.add('active');
+      }
+    }
+
+    // Dark/Light Theme toggle
+    function toggleTheme() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      const icon = document.getElementById('theme-icon');
+      if (isDark) {
+        icon.setAttribute('data-lucide', 'moon');
+      } else {
+        icon.setAttribute('data-lucide', 'sun');
+      }
+      lucide.createIcons();
+    }
+
+    function exportDoc() {
+      alert("Exemple d'export : le document est prêt à être exporté au format Word (.docx) ou PDF avec la mise en page officielle conservée !");
+    }
+
+    // Initial count
+    updateStats();
+  </script>
+</body>
+</html>

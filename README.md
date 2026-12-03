@@ -5,6 +5,8 @@
 
 REUNItool est une solution d'intelligence de séances conçue pour les cabinets ministériels, directions générales et organisations exigeantes. Elle permet la captation de réunions (physiques via Web Magnétophone ou distancielles via Extension Chrome Dual-Stream), le traitement IA par un pipeline n8n souverain, et la gestion des comptes rendus officiels avec traçabilité multi-tenant et tableau Kanban interactif.
 
+> **Documentation développeur de l’API :** voir [`docs/api-guide-developpeur.md`](docs/api-guide-developpeur.md) pour les routes, l’authentification, les formats d’échange et le callback n8n. Ce guide décrit le code du dépôt; les URLs et le workflow doivent être confirmés au déploiement.
+
 ---
 
 ## 1. Architecture Globale (v2.5)

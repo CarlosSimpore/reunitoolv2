@@ -1,4 +1,5 @@
 import express from 'express';
+import dotenv from 'dotenv';
 import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +8,10 @@ import { pipeline } from 'node:stream/promises';
 import argon2 from 'argon2';
 import * as cookie from 'cookie';
 import { loadConfig, validateProductionConfig } from './server/config';
+
+if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
+  dotenv.config();
+}
 import { TokenStore } from './server/token-store';
 import { createStorageProvider } from './server/storage';
 import {
@@ -212,7 +217,7 @@ async function resolveAuthentication(req: express.Request, res: express.Response
         type_action: 'extension_pairing_failed',
         description: 'Échec d\'authentification extension : incohérence de rattachement organisationnel',
         details: { token_org: valid.orgId, user_org: user.organisation_id }
-      }).catch(() => {});
+      }).catch(() => { });
       return res.status(401).json({ error: 'Incohérence de rattachement organisationnel' });
     }
 
@@ -305,8 +310,8 @@ const uploadAttachment = multer({
     const mime = file.mimetype.toLowerCase();
     const isImage = mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp';
     const isDoc = mime === 'application/pdf' ||
-                  mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-                  mime === 'application/msword';
+      mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      mime === 'application/msword';
     if (!isAllowedMime(mime) && !isImage && !isDoc) {
       return cb(new Error(`Type MIME non supporté : ${file.mimetype}`));
     }
@@ -315,14 +320,14 @@ const uploadAttachment = multer({
 });
 
 /** Materialise a private reference only for the authenticated tenant's chosen template. */
-async function storedTemplateFile(template: {storage_key?: string; storage_url: string; name: string; mime_type?: string}, directory: string): Promise<ForwardFile> {
+async function storedTemplateFile(template: { storage_key?: string; storage_url: string; name: string; mime_type?: string }, directory: string): Promise<ForwardFile> {
   const stream = await storageProvider.getStream(template.storage_key || template.storage_url);
   if (!stream) throw new HttpError(404, 'TEMPLATE_FILE_NOT_FOUND', 'La référence du modèle est introuvable.');
   const localPath = path.join(directory, crypto.randomUUID());
   await pipeline(stream, fs.createWriteStream(localPath));
   const mimeType = template.mime_type || 'application/octet-stream';
   const ext = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'text/markdown' ? 'md' : mimeType === 'application/msword' ? 'doc' : 'docx';
-  return {path: localPath, mimeType, filename: `${template.name}.${ext}`};
+  return { path: localPath, mimeType, filename: `${template.name}.${ext}` };
 }
 
 /**
@@ -421,7 +426,7 @@ app.post('/api/auth/register-org', async (req, res) => {
       type_action: 'user_created',
       description: `Organisation ${org.nom} (${org.sigle}) inscrite avec l'administrateur ${user.prenom} ${user.nom}`,
       details: { org_id: org.id, user_id: user.id }
-    }).catch(() => {});
+    }).catch(() => { });
 
     const isSecure = process.env.NODE_ENV === 'production';
     const cookieSerialized = cookie.stringifySetCookie({
@@ -478,7 +483,7 @@ app.post('/api/auth/login', async (req, res) => {
         type_action: 'login_failed',
         description: `Échec de connexion : identifiants invalides pour ${email}`,
         details: { ip: clientIp, email }
-      }).catch(() => {});
+      }).catch(() => { });
       return res.status(401).json({ error: 'Identifiants invalides' });
     }
 
@@ -490,11 +495,13 @@ app.post('/api/auth/login', async (req, res) => {
         description: `Échec de connexion : mot de passe incorrect pour ${email}`,
         utilisateur_nom: `${user.prenom} ${user.nom}`,
         details: { ip: clientIp, email }
-      }).catch(() => {});
+      }).catch(() => { });
       return res.status(401).json({ error: 'Identifiants invalides' });
     }
 
     resetLoginRateLimit(clientIp, email);
+
+    const organisation = await repo.getOrganisation(user.organisation_id);
 
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = sha256(rawToken);
@@ -508,7 +515,7 @@ app.post('/api/auth/login', async (req, res) => {
       description: `Connexion réussie pour ${user.prenom} ${user.nom}`,
       utilisateur_nom: `${user.prenom} ${user.nom}`,
       details: { ip: clientIp }
-    }).catch(() => {});
+    }).catch(() => { });
 
     const isSecure = process.env.NODE_ENV === 'production';
     const cookieSerialized = cookie.stringifySetCookie({
@@ -531,7 +538,9 @@ app.post('/api/auth/login', async (req, res) => {
         prenom: user.prenom,
         email: user.email,
         role: user.role,
-        organisation_id: user.organisation_id
+        organisation_id: user.organisation_id,
+        organisation_nom: organisation?.nom,
+        organisation_sigle: organisation?.sigle
       }
     });
   } catch (err: any) {
@@ -558,9 +567,9 @@ app.post('/api/auth/logout', async (req, res) => {
             description: `Déconnexion de ${sessionResult.user.prenom} ${sessionResult.user.nom}`,
             utilisateur_nom: `${sessionResult.user.prenom} ${sessionResult.user.nom}`
           }
-        ).catch(() => {});
+        ).catch(() => { });
       }
-      await repo.deleteSession(tokenHash).catch(() => {});
+      await repo.deleteSession(tokenHash).catch(() => { });
     }
   }
 
@@ -609,7 +618,7 @@ app.post('/api/auth/change-password', authenticate, async (req, res) => {
       description: `Mot de passe modifié pour ${user.prenom} ${user.nom}`,
       utilisateur_nom: `${user.prenom} ${user.nom}`,
       details: { user_id: user.id }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, message: 'Mot de passe mis à jour avec succès' });
   } catch (err: any) {
@@ -773,7 +782,7 @@ app.post('/api/users', authenticate, requireCap('user.manage'), async (req, res)
       type_action: 'user_created',
       description: `Utilisateur ${prenom} ${nom} (${email}) créé avec rôle ${role}`,
       details: { created_user_id: created.id, role, structure_id }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.status(201).json({
       user: {
@@ -811,7 +820,7 @@ app.patch('/api/users/:id/status', authenticate, requireCap('user.manage'), asyn
         type_action: 'user_disabled',
         description: `Compte utilisateur ${id} désactivé et sessions révoquées`,
         details: { target_user_id: id }
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return res.json({ success: ok, actif });
@@ -831,7 +840,7 @@ app.post('/api/users/:id/revoke-sessions', authenticate, requireCap('user.manage
       type_action: 'session_revoked',
       description: `Toutes les sessions de l'utilisateur ${id} ont été révoquées`,
       details: { target_user_id: id }
-    }).catch(() => {});
+    }).catch(() => { });
     return res.json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
@@ -859,7 +868,7 @@ app.patch('/api/users/:id/role', authenticate, requireCap('user.manage'), async 
       type_action: 'role_changed',
       description: `Rôle de l'utilisateur ${id} mis à jour : ${role}`,
       details: { target_user_id: id, new_role: role }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, role });
   } catch (err: any) {
@@ -891,7 +900,7 @@ app.patch('/api/organisations/current/retention', authenticate, requireCap('user
       type_action: 'retention_changed',
       description: `Durée de rétention audio mise à jour : ${audio_retention_days} jours`,
       details: { audio_retention_days }
-    }).catch(() => {});
+    }).catch(() => { });
     return res.json({ success: ok, audio_retention_days });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
@@ -983,7 +992,7 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
       });
     } catch (dbErr) {
       if (createdKey) {
-        await storageProvider.delete(createdKey).catch(() => {});
+        await storageProvider.delete(createdKey).catch(() => { });
       }
       throw dbErr;
     }
@@ -993,7 +1002,7 @@ app.post('/api/templates', authenticate, requireCap('template.manage'), (req, re
       type_action: 'template_changed',
       description: `Modèle de document "${name}" (v1) créé avec succès`,
       details: { template_id: template.id, storage_url: storageUrl, storage_key: createdKey || storageUrl }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.status(201).json({ template });
   } catch (err: any) {
@@ -1034,7 +1043,7 @@ app.post('/api/templates/:id/versions', authenticate, requireCap('template.manag
       });
     } catch (dbErr) {
       if (savedKey) {
-        await storageProvider.delete(savedKey).catch(() => {});
+        await storageProvider.delete(savedKey).catch(() => { });
       }
       throw dbErr;
     }
@@ -1044,7 +1053,7 @@ app.post('/api/templates/:id/versions', authenticate, requireCap('template.manag
       type_action: 'template_changed',
       description: `Nouvelle version v${updated.version} téléversée pour le modèle "${updated.name}"`,
       details: { template_id: updated.id, version: updated.version, storage_url: saved.storageUrl, storage_key: saved.key }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.status(201).json({ template: updated });
   } catch (err: any) {
@@ -1140,7 +1149,7 @@ app.post('/api/meetings/:id/files', authenticate, requireCap('attachment.add'), 
         inclure_ia: inclureIa
       });
     } catch (dbErr) {
-      await storageProvider.delete(saved.key).catch(() => {});
+      await storageProvider.delete(saved.key).catch(() => { });
       throw dbErr;
     }
 
@@ -1149,7 +1158,7 @@ app.post('/api/meetings/:id/files', authenticate, requireCap('attachment.add'), 
       type_action: 'attachment_added',
       description: `Pièce jointe "${file.originalname}" ajoutée (inclure dans l'IA: ${inclureIa ? 'Oui' : 'Non'})`,
       details: { filename: file.originalname, type: typeFichier, size: file.size, inclure_ia: inclureIa, storage_key: saved.key }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.status(201).json({ attachment });
   } catch (err: any) {
@@ -1265,7 +1274,7 @@ app.patch('/api/meetings/:id/files/:fileId', authenticate, requireCap('attachmen
       type_action: 'attachment_updated',
       description: `Pièce jointe "${updated.nom_fichier}" mise à jour (inclure dans l'IA: ${updated.inclure_ia ? 'Oui' : 'Non'})`,
       details: { file_id: updated.id, inclure_ia: updated.inclure_ia, type_fichier: updated.type_fichier }
-    }).catch(() => {});
+    }).catch(() => { });
     return res.json({ success: true, file: updated });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
@@ -1282,7 +1291,7 @@ app.delete('/api/meetings/:id/files/:fileId', authenticate, requireCap('attachme
         type_action: 'attachment_deleted',
         description: 'Pièce jointe supprimée',
         details: { file_id: req.params.fileId }
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return res.json({ success: ok });
   } catch (err: any) {
@@ -1380,7 +1389,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
       type_action: 'meeting_created',
       description: `Séance "${reunion.titre}" créée via ${typeCanal}`,
       details: { platform, source: reunion.source }
-    }).catch(() => {});
+    }).catch(() => { });
 
     // 2. Persist media file as attachment if provided
     if (mediaFile) {
@@ -1404,7 +1413,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
           inclure_ia: true
         });
       } catch (dbErr) {
-        await storageProvider.delete(savedAudio.key).catch(() => {});
+        await storageProvider.delete(savedAudio.key).catch(() => { });
         throw dbErr;
       }
 
@@ -1413,7 +1422,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
         type_action: 'audio_added',
         description: `Enregistrement audio téléversé (${(mediaFile.size / 1024 / 1024).toFixed(1)} Mo)`,
         details: { mime: mediaFile.mimetype, size: mediaFile.size, storage_url: savedAudio.storageUrl, storage_key: savedAudio.key }
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     // Persist photo notes if provided
@@ -1437,7 +1446,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
           inclure_ia: true
         });
       } catch (dbErr) {
-        await storageProvider.delete(savedPhoto.key).catch(() => {});
+        await storageProvider.delete(savedPhoto.key).catch(() => { });
         throw dbErr;
       }
     }
@@ -1447,10 +1456,10 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
       try {
         const forwardMediaFile: ForwardFile | undefined = mediaFile
           ? {
-              path: mediaFile.path,
-              mimeType: mediaFile.mimetype,
-              filename: mediaFile.originalname || `recording.${extensionForMime(mediaFile.mimetype)}`
-            }
+            path: mediaFile.path,
+            mimeType: mediaFile.mimetype,
+            filename: mediaFile.originalname || `recording.${extensionForMime(mediaFile.mimetype)}`
+          }
           : undefined;
 
         const forwardPhotos: ForwardFile[] = photoFiles.map(pf => ({
@@ -1497,7 +1506,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
           type_action: 'processing_started',
           description: 'Transmission au pipeline n8n effectuée avec succès',
           details: { platform, source: reunion.source }
-        }).catch(() => {});
+        }).catch(() => { });
       } catch (forwardErr: any) {
         files.forEach(f => fs.rmSync(f.path, { force: true }));
         await repo.updateReunionStatus(tenantContext, reunion.id, 'ECHEC_IA', forwardErr?.message);
@@ -1524,7 +1533,7 @@ app.post('/api/meetings/process', authenticate, (req, res, next) => {
     console.error('[REUNItool Server Process Error]', err);
     return res.status(500).json({ error: err?.message || 'Erreur interne du serveur' });
   } finally {
-    if (templateDirectory) await fs.promises.rm(templateDirectory, {recursive: true, force: true});
+    if (templateDirectory) await fs.promises.rm(templateDirectory, { recursive: true, force: true });
   }
 });
 
@@ -1603,7 +1612,7 @@ app.post('/api/meetings/:id/process', authenticate, requireCap('meeting.create')
         type_action: 'processing_started',
         description: 'Traitement IA initié par l\'utilisateur',
         details: { audio_file: audioAttachment.nom_fichier, template: template?.name }
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     if (processingDir) {
@@ -1654,7 +1663,7 @@ const n8nCallbackHandler = async (req: express.Request, res: express.Response) =
       type_action: 'ai_result_received',
       description: status === 'SUCCESS' ? 'Compte rendu structuré et actions reçus de l\'IA' : 'Échec du traitement IA',
       details: { status }
-    }).catch(() => {});
+    }).catch(() => { });
 
     console.log(`[REUNItool Callback] Successfully processed callback for session ${session_id} (status: ${status})`);
     return res.json({
@@ -1742,9 +1751,9 @@ app.get('/api/meetings/:id', authenticate, requireCap('meeting.read'), async (re
       const { reunion, compte_rendu, kanban, files, template } = details;
       const decisions = Array.isArray(compte_rendu?.decisions_cles)
         ? compte_rendu.decisions_cles.map((d: any, idx: number) => ({
-            id: `dec-${idx + 1}`,
-            decision: typeof d === 'string' ? d : d.decision || String(d)
-          }))
+          id: `dec-${idx + 1}`,
+          decision: typeof d === 'string' ? d : d.decision || String(d)
+        }))
         : [];
 
       const statusMap: Record<string, Meeting['status']> = {
@@ -1822,7 +1831,7 @@ app.patch('/api/meetings/:id', authenticate, requireCap('meeting.edit'), async (
         type_action: 'template_changed',
         description: 'Modèle de document modifié pour cette réunion',
         details: { template_id: req.body.document_template_id }
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return res.json({ success: true, meeting: updated });
   } catch (err: any) {
@@ -1849,7 +1858,7 @@ app.patch('/api/meetings/:id/compte-rendu', authenticate, requireCap('meeting.ed
         ? `Compte rendu validé officiellement (version ${updatedCr.version})`
         : `Compte rendu mis à jour (version ${updatedCr.version})`,
       details: { version: updatedCr.version, lockOfficial: isValidation }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, compte_rendu: updatedCr });
   } catch (err: any) {
@@ -1879,7 +1888,7 @@ app.patch('/api/meetings/:id/actions/:actionId', authenticate, requireCap('kanba
       type_action: 'action_updated',
       description: `Action "${updated.titre}" mise à jour (${updated.statut})`,
       details: { action_id: updated.id, statut: updated.statut }
-    }).catch(() => {});
+    }).catch(() => { });
     return res.json({ success: true, action: updated });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
@@ -1947,7 +1956,7 @@ app.post('/api/extension/pairing-code', authenticate, async (req, res) => {
       type_action: 'extension_pairing_created',
       description: 'Code de jumelage extension généré',
       details: { expires_at: result.expiresAt }
-    }).catch(() => {});
+    }).catch(() => { });
     return res.json(result);
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Erreur lors de la génération du code de jumelage' });
@@ -1972,7 +1981,7 @@ app.post('/api/extension/pair', async (req, res) => {
         type_action: 'extension_pairing_failed',
         description: 'Tentative de jumelage extension échouée (code invalide ou expiré)',
         details: { ip: clientIp }
-      }).catch(() => {});
+      }).catch(() => { });
       return res.status(401).json({ error: 'Code de jumelage invalide ou expiré' });
     }
 
@@ -1984,7 +1993,7 @@ app.post('/api/extension/pair', async (req, res) => {
       type_action: 'extension_paired',
       description: `Extension jumelée avec succès (${label || 'Chrome Extension'})`,
       details: { tokenId: result.record.id, label: label || 'Chrome Extension' }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true, token: result.token });
   } catch (err: any) {
@@ -2026,7 +2035,7 @@ app.delete('/api/extension/tokens/:id', authenticate, async (req, res) => {
       type_action: 'extension_token_revoked',
       description: 'Jeton extension révoqué',
       details: { tokenId }
-    }).catch(() => {});
+    }).catch(() => { });
 
     return res.json({ success: true });
   } catch (err: any) {

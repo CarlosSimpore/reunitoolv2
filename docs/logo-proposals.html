@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Logos REUNItool sur fond bleu</title>
+    <style>
+      :root { font-family: "Segoe UI", Arial, sans-serif; color: #f8fafc; background: #1d4ed8; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; padding: 42px 24px; background: linear-gradient(145deg,#1e40af,#1e3a8a); }
+      main { width: min(980px, 100%); margin: auto; }
+      h1 { margin: 0; color: #fff; font: 600 clamp(29px, 4vw, 42px)/1.1 Georgia,serif; }
+      .intro { margin: 13px 0 28px; color: #dbeafe; font-size: 17px; line-height: 1.6; }
+      .options { display: grid; gap: 13px; }
+      .option { display: grid; grid-template-columns: minmax(240px,1fr) minmax(270px, 390px); align-items: center; gap: 22px; min-height: 125px; padding: 22px 25px; text-align: left; color: inherit; background: #23499b; border: 1px solid #5b7ec7; border-radius: 11px; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+      .option:hover { border-color: #bfdbfe; transform: translateY(-1px); }
+      .option.selected { border: 2px solid #bfdbfe; box-shadow: 0 0 0 3px #93c5fd66; background: #2852a8; }
+      .option-copy { display: flex; flex-direction: column; gap: 7px; }
+      .option-copy strong { color: #fff; font-size: 18px; }
+      .option-copy span { color: #dbeafe; font-size: 15px; line-height: 1.45; }
+      .wordmark { display: flex; align-items: center; gap: 13px; color: #fff; white-space: nowrap; }
+      .wordmark svg { width: 48px; height: 48px; flex: none; }
+      .wordmark b { font-size: clamp(27px, 3.3vw, 36px); letter-spacing: -1.7px; }
+      .wordmark b span { font-weight: 400; color: #bfdbfe; }
+      .selection { margin-top: 22px; min-height: 28px; color: #fff; font-weight: 600; font-size: 16px; }
+      @media (max-width: 680px) { body { padding: 28px 15px; } .option { grid-template-columns: 1fr; gap: 17px; padding: 20px; } .wordmark { padding-left: 2px; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>REUNItool, sur fond bleu</h1>
+      <p class="intro">Le point final a été retiré du nom. Clique sur une proposition pour la sélectionner et voir le R sur le fond bleu.</p>
+      <section class="options" aria-label="Propositions de logo">
+        <button class="option selected" data-choice="A" type="button">
+          <span class="option-copy"><strong>A · Badge blanc</strong><span>Un R bleu dans un carré blanc. Contraste fort, lecture immédiate, rendu proche de ta première image.</span></span>
+          <span class="wordmark"><svg viewBox="0 0 44 44" fill="none" aria-hidden="true"><rect x="2" y="2" width="40" height="40" rx="11" fill="#fff"/><path d="M14 32V11h9a7 7 0 0 1 0 14h-8m8 0 8 7" stroke="#1e3a8a" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg><b>REUNI<span>tool</span></b></span>
+        </button>
+        <button class="option" data-choice="B" type="button">
+          <span class="option-copy"><strong>B · Monogramme en bulle</strong><span>Un R blanc dans une bulle bleu nuit, avec un point bleu clair. Le symbole reste visible et garde la signature choisie.</span></span>
+          <span class="wordmark"><svg viewBox="0 0 44 44" fill="none" aria-hidden="true"><path d="M13 4h18a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H20l-9 5v-8a9 9 0 0 1-7-9V13a9 9 0 0 1 9-9Z" fill="#172554" stroke="#bfdbfe" stroke-width="1.5" stroke-linejoin="round"/><path d="M14 31V12h8a6.3 6.3 0 0 1 0 12.6h-7m7 0 7.5 6.4" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="11" r="2.6" fill="#93c5fd"/></svg><b>REUNI<span>tool</span></b></span>
+        </button>
+        <button class="option" data-choice="C" type="button">
+          <span class="option-copy"><strong>C · R lumineux</strong><span>Un R blanc simple dans un carré bleu clair, avec une petite ligne de dialogue. Silhouette plus douce et compacte.</span></span>
+          <span class="wordmark"><svg viewBox="0 0 44 44" fill="none" aria-hidden="true"><rect x="2" y="2" width="40" height="40" rx="11" fill="#93c5fd"/><path d="M13 32V11h9a7 7 0 0 1 0 14h-8m8 0 8 7" stroke="#172554" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 34h7" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><b>REUNI<span>tool</span></b></span>
+        </button>
+      </section>
+      <p class="selection" aria-live="polite">Tu as choisi A. Badge blanc, R bleu, nom REUNItool sans point final.</p>
+    </main>
+    <script>
+      const options = [...document.querySelectorAll('.option')];
+      const result = document.querySelector('.selection');
+      options.forEach(option => option.addEventListener('click', () => {
+        options.forEach(item => item.classList.toggle('selected', item === option));
+        result.textContent = `Tu as sélectionné la proposition ${option.dataset.choice}. Dis-moi si tu la valides.`;
+      }));
+    </script>
+  </body>
+</html>

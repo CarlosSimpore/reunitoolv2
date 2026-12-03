@@ -49,7 +49,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       </a>
       <header className="public-header">
         <div className="public-container public-header-inner">
-          <Brand />
+          <Brand markVariant="solid" />
           <nav
             className="public-desktop-nav"
             aria-label="Navigation principale"
@@ -523,7 +523,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         </section>
       </main>
       <footer className="public-footer public-container">
-        <Brand />
+        <Brand markVariant="solid" />
         <p>La mémoire des séances. Le suivi des décisions.</p>
         <span>© {new Date().getFullYear()} REUNItool</span>
       </footer>

@@ -25,7 +25,7 @@ export function AuthLayout({
         Aller au formulaire
       </a>
       <aside className="auth-story">
-        <Brand onClick={onHome} />
+        <Brand onClick={onHome} showPoint />
         <div className="auth-story-content">
           <span className="eyebrow">LA CONTINUITÉ DU TRAVAIL DE SÉANCE</span>
           <h2>
@@ -57,7 +57,7 @@ export function AuthLayout({
           </div>
         </div>
         <span className="auth-story-footer">
-          REUNItool · Pour les cabinets & institutions
+          Pour les cabinets & institutions
         </span>
       </aside>
       <div className="auth-form-side">

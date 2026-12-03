@@ -1,0 +1,2327 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 🎙️ CANAL 1 : REUNITOOL (MAGNÉTOPHONE - SÉANCES EN SALLE)\n- Webhook : POST /webhook/reunitool-recorder\n- Reçoit : Audio en salle + Photos de notes manuscrites (binaires REUNItool ou URLs)\n- Transcodage FFmpeg 16k -> Groq Whisper Large v3 Turbo (3s)\n- Lecture OCR multi-pages par GPT-4o Vision\n- Fusion [Oral + Écrit] vers le processeur central",
+        "height": 450,
+        "width": 3112,
+        "color": 5
+      },
+      "id": "b9342536-421e-4d6c-98a2-5f2cad0df1f5",
+      "name": "Note - Canal 1 : Magnétophone",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2688,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🧩 CANAL 2 : REUNITOOL (EXTENSION CHROME - VISIOS MEET / TEAMS)\n- Webhook : POST /webhook/reunitool-chrome-ext\n- Reçoit : Flux audio des visioconférences en ligne\n- Transcodage FFmpeg -> Groq Whisper (3s)\n- Normalisation et routage vers le processeur central",
+        "height": 350,
+        "width": 3128,
+        "color": 4
+      },
+      "id": "8e5b46bd-30a1-47fb-98ae-502b2dbd16a8",
+      "name": "Note - Canal 2 : Extension Chrome",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2688,
+        1456
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 📁 CANAL 3 : GOOGLE DRIVE (DÉPÔTS MANUELS DE SECOURS)\n- Double Trigger : Général (Secrétariat) et Confidentiel (DG exclusif)\n- Sas de stabilisation anti-collision : 120s\n- Détection intelligente : Mono-fichier racine ou Sous-dossier [PRET]\n- Aiguillage par type : Audio FFmpeg, Photo OCR Vision, PDF texte ou scan",
+        "height": 900,
+        "width": 4800,
+        "color": 2
+      },
+      "id": "16dde00a-7caa-40d9-9a2f-9c0026bf864a",
+      "name": "Note - Canal 3 : Google Drive Dépôts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2688,
+        1856
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🏛️ COEUR ANALYTIQUE, IA MULTI-MINISTÈRES & USINE BUREAUTIQUE\n- Fusion [Débats oraux + Notes manuscrites]\n- **GPT-4o Rédacteur Exécutif sans hallucination** (Détection contextuelle de l'organisation)\n- **Conversion Drive v3 Multipart Zero-SPOF** dans le dossier spécifique de l'organisation\n- **Exportation Word (.docx)** avec attachement en pièce jointe Gmail\n- **Callback API temps réel vers REUNItool v2 (/api/v1/n8n/callback)** pour le Dashboard et le Kanban",
+        "height": 1300,
+        "width": 4500,
+        "color": 3
+      },
+      "id": "72aac785-ed3d-483a-ad48-b58e783e6250",
+      "name": "Note - Processeur Central",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        7600,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reunitool-recorder",
+        "options": {}
+      },
+      "id": "9d429fe5-7129-47c6-9bf4-6d581f8f7ee5",
+      "name": "Canal 1 : Webhook Magnétophone",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        2848,
+        1152
+      ],
+      "webhookId": "reunitool-recorder-hook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst body = item.json.body || item.json || {};\nconst binary = item.binary || {};\n\nconst sessionId = body.session_id || body.meeting_id || `reu_rec_${Date.now()}`;\nconst meetingId = body.meeting_id || body.session_id || sessionId;\nconst isConfid = body.is_confidentiel === true || body.is_confidentiel === 'true' || body.confidential === true || body.confidential === 'true';\nconst defaultSecretariat = 'ouedraogostevekader@gmail.com';\nconst defaultDG = 'agentiasteve@gmail.com';\nconst email = body.destinataire_email || (isConfid ? defaultDG : defaultSecretariat);\n\n// Extraction des photos de notes envoyées en binaire par REUNItool (photo_note_0, photo_note_1...) ou par URL\nconst photosUrls = Array.isArray(body.photos_notes_urls) ? [...body.photos_notes_urls] : [];\nfor (const key of Object.keys(binary)) {\n  if (key.startsWith('photo_note')) {\n    try {\n      const buf = await this.helpers.getBinaryDataBuffer(0, key);\n      const mime = binary[key]?.mimeType || 'image/jpeg';\n      photosUrls.push(`data:${mime};base64,${buf.toString('base64')}`);\n    } catch (e) {}\n  }\n}\n\nconst hasAudioBinary = Object.keys(binary).some(k => !k.startsWith('photo_note') && k !== 'template_file');\n\nreturn [{\n  json: {\n    canal: 'REUNItool',\n    plateforme: body.platform || 'Enregistrement Physique (Magnétophone)',\n    session_id: sessionId,\n    meeting_id: meetingId,\n    titre: body.titre || body.titre_reunion || body.title || 'Réunion en Présentiel',\n    date_seance: (body.date_seance || body.date_reunion || new Date().toISOString()).slice(0, 10),\n    is_confidentiel: isConfid,\n    destinataire_email: email,\n    structure: body.structure || body.organisation_nom || '',\n    direction: body.direction || 'SECRÉTARIAT GÉNÉRAL',\n    devise: body.devise || 'BURKINA FASO\\nLa Patrie ou la Mort, nous vaincrons.',\n    drive_folder_id: body.drive_folder_id || '',\n    callback_url: body.callback_url || '',\n    audio_url: (body.audio_url || '').trim(),\n    photos_urls: photosUrls,\n    has_direct_audio: hasAudioBinary\n  },\n  binary: binary\n}];"
+      },
+      "id": "aab8d7d9-386a-40b4-9e54-d5392dc70ccf",
+      "name": "Préparer Session Magnétophone",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3088,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-url",
+              "leftValue": "={{ Boolean($json.audio_url && !$json.has_direct_audio) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fdbdcee4-ec4c-4360-92d8-6166480a2387",
+      "name": "Télécharger Audio Rec ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3344,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.audio_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "36ff3980-2bb1-4821-bb6b-55f9034d6e7a",
+      "name": "Télécharger Audio Cloud (Rec)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3600,
+        1056
+      ],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst item = $input.first();\nconst execId = (typeof $execution !== 'undefined' && $execution.id) ? $execution.id : Date.now().toString();\n\nconst binaryObj = item.binary || {};\nconst audioKey = ['media_file', 'audio_file', 'file', 'data'].find(k => binaryObj[k]) || Object.keys(binaryObj).find(k => !k.startsWith('photo_note') && k !== 'template_file') || 'data';\n\nif (!binaryObj[audioKey]) {\n  return [{ json: { ...item.json, skip_audio: true } }];\n}\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, audioKey);\nlet ext = (binaryObj[audioKey]?.fileExtension || 'mp3').toLowerCase();\nif (ext === 'bin' || !ext) ext = 'mp3';\n\nconst inputPath = `/tmp/in_rec_${execId}.${ext}`;\nconst outputPath = `/tmp/audio_comp_rec_${execId}.mp3`;\nfs.writeFileSync(inputPath, buffer);\n\nlet prev = {};\ntry {\n  prev = $('Préparer Session Magnétophone').first().json || {};\n} catch(e) {}\n\nreturn [{\n  json: {\n    ...prev,\n    ...item.json,\n    execId: execId,\n    inputPath: inputPath,\n    outputPath: outputPath,\n    skip_audio: false\n  }\n}];"
+      },
+      "id": "d52da069-5009-4ad5-97dc-0132a7723501",
+      "name": "Préparer FFmpeg (Rec)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=if [ -f \"{{ $json.inputPath }}\" ]; then ffmpeg -y -i {{ $json.inputPath }} -vn -b:a 16k -ac 1 -ar 16000 {{ $json.outputPath }} ; fi"
+      },
+      "id": "03db77d0-e518-4b05-8711-7c5ceef1a135",
+      "name": "Convertir Audio Rec (ffmpeg)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4096,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Préparer FFmpeg (Rec)').item.json.outputPath }}",
+        "options": {}
+      },
+      "id": "77c030a9-5b79-40f3-b892-c25cda96587c",
+      "name": "Lire Audio Converti (Rec)",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        4352,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "whisper-large-v3-turbo"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "language",
+              "value": "fr"
+            },
+            {
+              "name": "prompt",
+              "value": "Séance administrative officielle, conseil de direction et délibérations institutionnelles en République du Burkina Faso et en Afrique de l'Ouest. Vocabulaire : Direction Générale, ministères, commande publique, gouvernance, finances publiques en FCFA, cadre juridique OHADA, résolutions et décisions."
+            },
+            {
+              "name": "temperature",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "198a439a-492b-421d-b878-7036bf6f7e85",
+      "name": "Groq Whisper (Rec)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4592,
+        1152
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "KomAKzsguKk6UKz8",
+          "name": "Groq API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "command": "=rm -f /tmp/in_rec_{{ $('Préparer FFmpeg (Rec)').item.json.execId }}* /tmp/audio_comp_rec_{{ $('Préparer FFmpeg (Rec)').item.json.execId }}*"
+      },
+      "id": "7a24a2d4-ab85-4fbf-a424-59cf157b9f9c",
+      "name": "Purger /tmp (Rec)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4848,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst text = (item.json?.text || '').trim();\nlet meta = {};\ntry {\n  meta = $('Préparer Session Magnétophone').first().json || {};\n} catch(e) {}\n\nreturn [{\n  json: {\n    ...meta,\n    audio_transcription: text\n  }\n}];"
+      },
+      "id": "e77b0cde-5c65-4fab-95f1-f6c29948c9d3",
+      "name": "Mémoriser Audio Rec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4848,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-photos",
+              "leftValue": "={{ Boolean(Array.isArray($json.photos_urls) && $json.photos_urls.length > 0) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "77a83048-b14f-433c-80f4-1b743e7dfd4d",
+      "name": "Photos de Notes Présentes ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5088,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o\",\n  \"messages\": [{\n    \"role\": \"user\",\n    \"content\": [\n      {\n        \"type\": \"text\",\n        \"text\": \"Transcris fidèlement et intégralement l'ensemble des notes manuscrites, schémas, montants en FCFA et tableaux figurant sur ces photos de séance. Rends le texte brut exhaustif sans résumer.\"\n      },\n      {{ ($json.photos_urls || []).map(url => JSON.stringify({ type: 'image_url', image_url: { url: url } })).join(',\\n') }}\n    ]\n  }]\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "f024ae31-facc-4535-93fd-926459275cd4",
+      "name": "GPT-4o Vision (Notes Manuscrites)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        5344,
+        1056
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hWonDFTU26zyU64b",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nlet meta = {};\ntry {\n  meta = $('Mémoriser Audio Rec').first().json || {};\n} catch(e) {}\n\nconst notes = item.json?.choices?.[0]?.message?.content || '';\nconst audio = meta.audio_transcription || '';\n\nconst parts = [];\nif (audio) parts.push(`[ENREGISTREMENT AUDIO DES DÉBATS]\\n${audio}`);\nif (notes) parts.push(`[NOTES MANUSCRITES & TABLEAU DE SÉANCE]\\n${notes}`);\n\nreturn [{\n  json: {\n    ...meta,\n    transcription: parts.join('\\n\\n====================================\\n\\n')\n  }\n}];"
+      },
+      "id": "998944c0-7c0a-4ce8-8d79-3ebf73767989",
+      "name": "Fusionner Audio & Notes (Rec)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5600,
+        1056
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nreturn [{\n  json: {\n    ...item,\n    transcription: (item.audio_transcription || '').trim()\n  }\n}];"
+      },
+      "id": "1cf5aec6-81ff-450e-b8a8-66f8efae81b7",
+      "name": "Audio Seul (Rec)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5600,
+        1248
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reunitool-chrome-ext",
+        "options": {}
+      },
+      "id": "3923a00b-deb2-4d26-8e3f-5340bf887e16",
+      "name": "Canal 2 : Webhook Extension Chrome",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        2848,
+        1600
+      ],
+      "webhookId": "reunitool-chrome-hook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst body = item.json.body || item.json || {};\nconst binary = item.binary || {};\n\nconst sessionId = body.session_id || body.meeting_id || `reu_visio_${Date.now()}`;\nconst meetingId = body.meeting_id || body.session_id || sessionId;\nconst isConfid = body.is_confidentiel === true || body.is_confidentiel === 'true' || body.confidential === true || body.confidential === 'true';\nconst defaultSecretariat = 'ouedraogostevekader@gmail.com';\nconst defaultDG = 'agentiasteve@gmail.com';\nconst email = body.destinataire_email || (isConfid ? defaultDG : defaultSecretariat);\n\nconst hasAudioBinary = Object.keys(binary).some(k => !k.startsWith('photo_note') && k !== 'template_file');\n\nreturn [{\n  json: {\n    canal: 'REUNItool',\n    plateforme: body.platform || 'Visioconférence (Extension Chrome)',\n    session_id: sessionId,\n    meeting_id: meetingId,\n    titre: body.titre || body.titre_reunion || body.title || 'Visio en Ligne (Meet / Teams)',\n    date_seance: (body.date_seance || body.date_reunion || new Date().toISOString()).slice(0, 10),\n    is_confidentiel: isConfid,\n    destinataire_email: email,\n    structure: body.structure || body.organisation_nom || '',\n    direction: body.direction || 'SECRÉTARIAT GÉNÉRAL',\n    devise: body.devise || 'BURKINA FASO\\nLa Patrie ou la Mort, nous vaincrons.',\n    drive_folder_id: body.drive_folder_id || '',\n    callback_url: body.callback_url || '',\n    audio_url: (body.audio_url || '').trim(),\n    has_direct_audio: hasAudioBinary\n  },\n  binary: binary\n}];"
+      },
+      "id": "57ed4ec9-2cd9-48f7-b00c-6c874df952f8",
+      "name": "Préparer Session Chrome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3088,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-ext-url",
+              "leftValue": "={{ Boolean($json.audio_url && !$json.has_direct_audio) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d415d2bf-e32c-4195-ad1c-6a43cd714d39",
+      "name": "Télécharger Audio Visio ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3344,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.audio_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "06c69660-3239-4b7c-b017-980b591b604b",
+      "name": "Télécharger Audio Cloud (Visio)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3600,
+        1504
+      ],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst item = $input.first();\nconst execId = (typeof $execution !== 'undefined' && $execution.id) ? $execution.id : Date.now().toString();\n\nconst binaryObj = item.binary || {};\nconst propName = ['media_file', 'audio_file', 'file', 'data'].find(k => binaryObj[k]) || Object.keys(binaryObj)[0] || 'data';\n\nif (!binaryObj[propName]) {\n  throw new Error(\"Aucun audio reçu depuis l'extension Chrome.\");\n}\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, propName);\nlet ext = (binaryObj[propName]?.fileExtension || 'webm').toLowerCase();\nif (ext === 'bin' || !ext) ext = 'webm';\n\nconst inputPath = `/tmp/in_ext_${execId}.${ext}`;\nconst outputPath = `/tmp/audio_comp_ext_${execId}.mp3`;\nfs.writeFileSync(inputPath, buffer);\n\nlet prev = {};\ntry {\n  prev = $('Préparer Session Chrome').first().json || {};\n} catch(e) {}\n\nreturn [{\n  json: {\n    ...prev,\n    ...item.json,\n    execId: execId,\n    inputPath: inputPath,\n    outputPath: outputPath\n  }\n}];"
+      },
+      "id": "ac61b1a1-4fd6-40cb-90f7-9c9c64834555",
+      "name": "Préparer FFmpeg (Visio)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=ffmpeg -y -i {{ $json.inputPath }} -vn -b:a 16k -ac 1 -ar 16000 {{ $json.outputPath }}"
+      },
+      "id": "d27f8acd-8183-4280-81bc-1d154a5f43ef",
+      "name": "Convertir Audio Visio (ffmpeg)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4096,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Préparer FFmpeg (Visio)').item.json.outputPath }}",
+        "options": {}
+      },
+      "id": "9850a2ad-8c89-4dd3-a522-aa5088b8ab0e",
+      "name": "Lire Audio Converti (Visio)",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        4352,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "whisper-large-v3-turbo"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "language",
+              "value": "fr"
+            },
+            {
+              "name": "prompt",
+              "value": "Séance administrative officielle, visioconférence institutionnelle et délibérations en République du Burkina Faso et en Afrique de l'Ouest. Vocabulaire : Direction Générale, ministères, commande publique, devis, FCFA, cadre OHADA, résolutions et décisions."
+            },
+            {
+              "name": "temperature",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "d8933798-a1cb-4374-8c99-520f4d1b222d",
+      "name": "Groq Whisper (Visio)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4592,
+        1600
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "KomAKzsguKk6UKz8",
+          "name": "Groq API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "command": "=rm -f /tmp/in_ext_{{ $('Préparer FFmpeg (Visio)').item.json.execId }}* /tmp/audio_comp_ext_{{ $('Préparer FFmpeg (Visio)').item.json.execId }}*"
+      },
+      "id": "6d737a56-eb8b-43fc-a735-648b9bbcc8bb",
+      "name": "Purger /tmp (Visio)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4832,
+        1440
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst text = (item.json?.text || '').trim();\nlet meta = {};\ntry {\n  meta = $('Préparer Session Chrome').first().json || {};\n} catch(e) {}\n\nreturn [{\n  json: {\n    ...meta,\n    transcription: text\n  }\n}];"
+      },
+      "id": "56505a4b-8cf9-4909-b14a-8f013b510ce6",
+      "name": "Normaliser (Visio Chrome)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4848,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf",
+          "mode": "list",
+          "cachedResultName": "Réunions - Dépôts Manuels",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "11a8c1d3-d527-49bd-ab3c-44e8c991d9c2",
+      "name": "Trigger Dépôts Manuels",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        2848,
+        1952
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1lIOogWtn1UOj6xcHCfmT81RLzOual5c9",
+          "mode": "list",
+          "cachedResultName": "Trigger Dépôts Confidentiel",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1lIOogWtn1UOj6xcHCfmT81RLzOual5c9"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "72e90bb2-4cde-40ad-ab67-60bee1061cd6",
+      "name": "Trigger Dépôts DG Confidentiel",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        2848,
+        2144
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf",
+          "mode": "list",
+          "cachedResultName": "Réunions - Dépôts Manuels",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf"
+        },
+        "event": "folderUpdated"
+      },
+      "id": "44d8f3df-de70-4941-ac51-d1930c177dbf",
+      "name": "Trigger Dossier renommé [PRET]",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        2848,
+        2352
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1lIOogWtn1UOj6xcHCfmT81RLzOual5c9",
+          "mode": "list",
+          "cachedResultName": "Trigger Dépôts Confidentiel",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1lIOogWtn1UOj6xcHCfmT81RLzOual5c9"
+        },
+        "event": "folderUpdated"
+      },
+      "id": "99620a88-470d-4874-9f0b-0a855e040230",
+      "name": "Trigger Dossier DG renommé [PRET]",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        2848,
+        2544
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 120
+      },
+      "id": "498bb47d-baf3-4a43-aac8-e98255702b08",
+      "name": "Sas Tampon & Stabilisation (120s)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3152,
+        2048
+      ],
+      "webhookId": "wait-stability-hook-gen"
+    },
+    {
+      "parameters": {
+        "amount": 120
+      },
+      "id": "d53a4537-d22b-4c66-914d-f51252e4bcfc",
+      "name": "Sas Tampon & Stabilisation DG (120s)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3152,
+        2256
+      ],
+      "webhookId": "wait-stability-hook-dg"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "='1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf' in parents and trashed = false",
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType",
+            "webViewLink"
+          ]
+        }
+      },
+      "id": "4c23620f-1fff-48e9-a15d-9420e2cb47c9",
+      "name": "Lister Contenu Dossier Général",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3392,
+        2048
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "='1lIOogWtn1UOj6xcHCfmT81RLzOual5c9' in parents and trashed = false",
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType",
+            "webViewLink"
+          ]
+        }
+      },
+      "id": "233ab06c-960a-4a32-bbbf-8b2b0b17a1d6",
+      "name": "Lister Contenu Dossier DG",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3392,
+        2256
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn items.map((item, idx) => ({\n  json: {\n    ...item.json,\n    is_confidentiel: false,\n    parent_folder_id: '1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf'\n  },\n  pairedItem: { item: idx }\n}));"
+      },
+      "id": "428a6e54-2e04-4482-b014-de648d6e59f3",
+      "name": "Tag Drive Général",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3648,
+        2048
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn items.map((item, idx) => ({\n  json: {\n    ...item.json,\n    is_confidentiel: true,\n    parent_folder_id: '1lIOogWtn1UOj6xcHCfmT81RLzOual5c9'\n  },\n  pairedItem: { item: idx }\n}));"
+      },
+      "id": "b4488e59-b5c3-4894-8e2f-664229067eb0",
+      "name": "Tag Drive DG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3648,
+        2256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let items = $input.all();\nif (!items || items.length === 0) return [];\n\nconst isConfid = items[0]?.json?.is_confidentiel === true;\nconst parentFolderId = items[0]?.json?.parent_folder_id || (isConfid ? '1lIOogWtn1UOj6xcHCfmT81RLzOual5c9' : '1SFcbVuIYrd2uDpoxrUNYQA2JhEFlswNf');\n\nfunction isPretFolder(folderName) {\n  if (!folderName) return false;\n  const clean = folderName.trim().toUpperCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');\n  return clean.startsWith('[PRET]') || clean.startsWith('PRET') || clean.startsWith('(PRET)') || clean.includes('PRET');\n}\n\nlet pretFolder = null;\nfor (const item of items) {\n  const j = item.json || {};\n  const mime = (j.mimeType || '').toLowerCase();\n  const name = (j.name || '').trim();\n  if (isPretFolder(name) && (mime === 'application/vnd.google-apps.folder' || j.kind === 'drive#folder' || !name.includes('.'))) {\n    pretFolder = j;\n    break;\n  }\n}\n\nif (pretFolder) {\n  return [{\n    json: {\n      is_subfolder: true,\n      subfolder_id: pretFolder.id,\n      subfolder_name: pretFolder.name,\n      parent_folder_id: parentFolderId,\n      is_confidentiel: isConfid\n    }\n  }];\n}\n\nconst rootFiles = [];\nfor (let idx = 0; idx < items.length; idx++) {\n  const j = items[idx].json || {};\n  const mime = (j.mimeType || '').toLowerCase();\n  const name = (j.name || '').trim();\n  if (mime === 'application/vnd.google-apps.folder' || j.kind === 'drive#folder' || !name.includes('.')) continue;\n  rootFiles.push({\n    json: {\n      ...j,\n      is_subfolder: false,\n      is_confidentiel: isConfid,\n      parent_folder_id: parentFolderId\n    },\n    pairedItem: { item: idx }\n  });\n}\n\nreturn rootFiles;"
+      },
+      "id": "bfad57a7-663e-48bb-9270-c418e5f38020",
+      "name": "Détecter Fichiers ou Dossier [PRET]",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3888,
+        2144
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-pret",
+              "leftValue": "={{ $json.is_subfolder === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e18f9c32-3874-4891-b1fd-162c1e111459",
+      "name": "Est-ce un Dossier [PRET] ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4144,
+        2144
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ \"'\" + $json.subfolder_id + \"' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder' and mimeType != 'application/vnd.google-apps.shortcut'\" }}",
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType",
+            "webViewLink"
+          ]
+        }
+      },
+      "id": "a184e07b-6cbb-492a-9b6d-1473cb05ca4b",
+      "name": "Lister Fichiers Sous-Dossier [PRET]",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4400,
+        2048
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nlet folderMeta = {};\ntry {\n  folderMeta = $('Est-ce un Dossier [PRET] ?').item?.json || {};\n} catch (e) {}\n\nreturn items.map((item, idx) => ({\n  json: {\n    ...item.json,\n    is_subfolder: true,\n    subfolder_id: folderMeta.subfolder_id || '',\n    subfolder_name: folderMeta.subfolder_name || '',\n    is_confidentiel: folderMeta.is_confidentiel === true,\n    parent_folder_id: folderMeta.parent_folder_id || ''\n  },\n  pairedItem: { item: idx }\n}));"
+      },
+      "id": "186cf92e-18b5-499b-ad51-b054b1b432f3",
+      "name": "Marquer Fichiers Sous-Dossier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        2048
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst seenIds = new Set();\nconst uniqueItems = [];\n\nfor (let idx = 0; idx < items.length; idx++) {\n  const item = items[idx];\n  const j = item.json || {};\n  const isConfid = j.is_confidentiel === true;\n  const mimeType = (j.mimeType || '').toLowerCase();\n  \n  if (mimeType === 'application/vnd.google-apps.folder' || mimeType.includes('shortcut')) continue;\n  \n  const fileId = j.id || j.file_id || '';\n  const fileName = j.name || j.file_name || (isConfid ? `reunion_dg_${idx + 1}.mp3` : `reunion_${idx + 1}.mp3`);\n  \n  if (fileId && !seenIds.has(fileId)) {\n    seenIds.add(fileId);\n    const defaultSecretariat = 'ouedraogostevekader@gmail.com';\n    const defaultDG = 'agentiasteve@gmail.com';\n    let email = isConfid ? defaultDG : defaultSecretariat;\n    const driveMeetingId = j.subfolder_id ? `drive_folder_${j.subfolder_id}` : `drive_file_${fileId}`;\n    \n    uniqueItems.push({\n      json: {\n        id: fileId,\n        file_id: fileId,\n        file_name: fileName,\n        mime_type: j.mimeType || '',\n        created_time: j.createdTime || j.created_time || '',\n        modified_time: j.modifiedTime || j.modified_time || '',\n        size_bytes: j.size || 0,\n        is_confidentiel: isConfid,\n        destinataire_email: email,\n        session_id: driveMeetingId,\n        meeting_id: driveMeetingId,\n        is_subfolder: j.is_subfolder === true,\n        subfolder_id: j.subfolder_id || '',\n        subfolder_name: j.subfolder_name || '',\n        parent_folder_id: j.parent_folder_id || ''\n      },\n      pairedItem: { item: idx }\n    });\n  }\n}\n\nreturn uniqueItems;"
+      },
+      "id": "d4efd5af-5181-496f-9e71-05482667cd31",
+      "name": "Normaliser Métadonnées Drive",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4896,
+        2144
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id || $json.file_id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "616ef867-338c-4cee-a988-5791bb6a3698",
+      "name": "Télécharger Fichier Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        5152,
+        2144
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r1",
+                    "leftValue": "={{ $json.file_name || $json.name || '' }}",
+                    "rightValue": "\\.(mp3|m4a|wav|ogg|webm|mp4|opus)$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r2",
+                    "leftValue": "={{ $json.file_name || $json.name || '' }}",
+                    "rightValue": "\\.(jpg|jpeg|png|webp)$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r3",
+                    "leftValue": "={{ $json.file_name || $json.name || '' }}",
+                    "rightValue": "\\.pdf$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "5d71a42c-3272-4a4e-94d7-0a95923d470d",
+      "name": "Aiguillage par Type Drive",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        5392,
+        2144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\nconst execId = (typeof $execution !== 'undefined' && $execution.id) ? $execution.id : Date.now().toString();\n\nconst results = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const binaryObj = item.binary || {};\n  const propName = Object.keys(binaryObj)[0] || 'data';\n  \n  const buffer = await this.helpers.getBinaryDataBuffer(i, propName);\n  let ext = (item.binary?.[propName]?.fileExtension || 'mp3').toLowerCase();\n  if (!ext || ext === 'bin') {\n    const fn = (item.binary?.[propName]?.fileName || item.json?.file_name || '').toLowerCase();\n    const match = fn.match(/\\.([a-z0-9]+)$/i);\n    ext = match ? match[1] : 'mp3';\n  }\n  \n  const inputPath = `/tmp/in_dr_${execId}_${i}.${ext}`;\n  const outputPath = `/tmp/audio_comp_dr_${execId}_${i}.mp3`;\n  fs.writeFileSync(inputPath, buffer);\n  \n  results.push({\n    json: {\n      ...item.json,\n      uniqueId: `${execId}_${i}`,\n      execId: execId,\n      itemIdx: i,\n      inputPath: inputPath,\n      outputPath: outputPath\n    },\n    binary: item.binary,\n    pairedItem: { item: i }\n  });\n}\nreturn results;"
+      },
+      "id": "a05b9e45-5722-4caa-b4ad-cd0e5b97b7dd",
+      "name": "Préparer Audio Drive",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5696,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=ffmpeg -y -i {{ $json.inputPath }} -vn -b:a 16k -ac 1 -ar 16000 {{ $json.outputPath }}"
+      },
+      "id": "06b7c9ff-3e58-4420-a2d5-788798c2c646",
+      "name": "Convertir Audio Drive (ffmpeg)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        5952,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Préparer Audio Drive').item.json.outputPath }}",
+        "options": {}
+      },
+      "id": "c172a05f-e1cf-4507-8142-36bd7a8a3e83",
+      "name": "Lire Fichier Converti Drive",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        6192,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "whisper-large-v3-turbo"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "language",
+              "value": "fr"
+            },
+            {
+              "name": "prompt",
+              "value": "Séance administrative officielle, conseil de direction et délibérations institutionnelles en République du Burkina Faso et en Afrique de l'Ouest. Vocabulaire : Direction Générale, Secrétariat Général, ministères, commande publique, gouvernance, finances publiques en FCFA, cadre juridique OHADA, résolutions et décisions administratives."
+            },
+            {
+              "name": "temperature",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "cd303208-1a8b-4ce1-a9e6-5666e628e5f6",
+      "name": "Groq Whisper (Drive Audio)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        6448,
+        1984
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "KomAKzsguKk6UKz8",
+          "name": "Groq API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const whisperItems = $input.all();\nlet metaItems = [];\ntry {\n  metaItems = $('Préparer Audio Drive').all();\n} catch (e) {}\n\nreturn whisperItems.map((item, idx) => {\n  const meta = metaItems[idx]?.json || metaItems[0]?.json || {};\n  const fn = meta.file_name || `audio_part_${idx + 1}.mp3`;\n  const isConfid = meta.is_confidentiel === true;\n  const email = meta.destinataire_email || (isConfid ? 'agentiasteve@gmail.com' : 'ouedraogostevekader@gmail.com');\n  const mId = meta.session_id || meta.meeting_id || (meta.subfolder_id ? `drive_folder_${meta.subfolder_id}` : `drive_file_${meta.file_id || idx}`);\n  \n  return {\n    json: {\n      canal: 'Google Drive',\n      plateforme: 'Audio Drive',\n      transcription: (item.json?.text || '').trim(),\n      file_id: meta.file_id || '',\n      file_name: fn,\n      session_id: mId,\n      meeting_id: mId,\n      destinataire_email: email,\n      is_confidentiel: isConfid,\n      is_subfolder: meta.is_subfolder === true,\n      subfolder_id: meta.subfolder_id || '',\n      subfolder_name: meta.subfolder_name || ''\n    },\n    pairedItem: { item: idx }\n  };\n});"
+      },
+      "id": "b12d108f-b319-4f15-97ab-7048f7e8faa9",
+      "name": "Normaliser (Drive Audio)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6752,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item;\nconst binaryObj = item.binary || {};\nconst propName = Object.keys(binaryObj)[0] || 'data';\nconst buffer = await this.helpers.getBinaryDataBuffer(0, propName);\nconst mime = binaryObj[propName]?.mimeType || 'image/jpeg';\nconst base64 = buffer.toString('base64');\n\nreturn {\n  json: {\n    ...(item.json || {}),\n    imageUrl: `data:${mime};base64,${base64}`\n  }\n};"
+      },
+      "id": "6a86f3df-c725-4b0f-9e1d-4a8178f64e21",
+      "name": "Encoder Image Base64 (Drive)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5696,
+        2144
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o\",\n  \"messages\": [{\n    \"role\": \"user\",\n    \"content\": [\n      { \"type\": \"text\", \"text\": \"Transcris fidèlement et intégralement le texte de ces notes manuscrites. Donne le texte brut tel quel sans résumer.\" },\n      { \"type\": \"image_url\", \"image_url\": { \"url\": \"{{ $json.imageUrl }}\" } }\n    ]\n  }]\n}",
+        "options": {}
+      },
+      "id": "b3464181-e87e-4814-99bb-dd21ba8f15ab",
+      "name": "GPT-4o Vision OCR (Drive)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        5952,
+        2144
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hWonDFTU26zyU64b",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nlet metaItems = [];\ntry {\n  metaItems = $('Encoder Image Base64 (Drive)').all();\n} catch (e) {}\n\nreturn items.map((item, idx) => {\n  const meta = metaItems[idx]?.json || metaItems[0]?.json || {};\n  const content = item.json?.choices?.[0]?.message?.content || '';\n  const isConfid = meta.is_confidentiel === true;\n  const mId = meta.session_id || meta.meeting_id || (meta.subfolder_id ? `drive_folder_${meta.subfolder_id}` : `drive_file_${meta.file_id || idx}`);\n  \n  return {\n    json: {\n      canal: 'Google Drive',\n      plateforme: 'Photo Notes Manuscrites',\n      transcription: content.trim(),\n      file_id: meta.file_id || '',\n      file_name: meta.file_name || `photo_notes_${idx + 1}.jpg`,\n      session_id: mId,\n      meeting_id: mId,\n      destinataire_email: meta.destinataire_email || (isConfid ? 'agentiasteve@gmail.com' : 'ouedraogostevekader@gmail.com'),\n      is_confidentiel: isConfid,\n      is_subfolder: meta.is_subfolder === true,\n      subfolder_id: meta.subfolder_id || '',\n      subfolder_name: meta.subfolder_name || ''\n    },\n    pairedItem: { item: idx }\n  };\n});"
+      },
+      "id": "a79e6786-21c1-4bc1-832e-ea9268638ca6",
+      "name": "Normaliser (Image OCR Drive)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6448,
+        2144
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "038be849-a064-4e53-accc-d68d62c4c52b",
+      "name": "Extraire Texte du PDF (Drive)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        5696,
+        2352
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c-pdf-txt",
+              "leftValue": "={{ $json.text ? $json.text.trim() : '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7c3d2285-4428-4c6a-ac43-36ad4738b7e0",
+      "name": "PDF Texte ou Scan ? (Drive)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5952,
+        2352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nlet metaItems = [];\ntry {\n  metaItems = $('Normaliser Métadonnées Drive').all();\n} catch (e) {}\n\nreturn items.map((item, idx) => {\n  const meta = metaItems[idx]?.json || metaItems[0]?.json || {};\n  const isConfid = meta.is_confidentiel === true;\n  const mId = meta.session_id || meta.meeting_id || (meta.subfolder_id ? `drive_folder_${meta.subfolder_id}` : `drive_file_${meta.file_id || idx}`);\n  \n  return {\n    json: {\n      canal: 'Google Drive',\n      plateforme: 'Document PDF Texte',\n      transcription: (item.json?.text || '').trim(),\n      file_id: meta.file_id || '',\n      file_name: meta.file_name || `document_${idx + 1}.pdf`,\n      session_id: mId,\n      meeting_id: mId,\n      destinataire_email: meta.destinataire_email || (isConfid ? 'agentiasteve@gmail.com' : 'ouedraogostevekader@gmail.com'),\n      is_confidentiel: isConfid,\n      is_subfolder: meta.is_subfolder === true,\n      subfolder_id: meta.subfolder_id || '',\n      subfolder_name: meta.subfolder_name || ''\n    },\n    pairedItem: { item: idx }\n  };\n});"
+      },
+      "id": "420da33b-fe94-4de9-ac12-f7827e1753e4",
+      "name": "Normaliser (PDF Drive)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6448,
+        2352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Moteur d'Agrégation Chronologique et Multi-Sources des Enregistrements\nconst items = $input.all();\nif (!items || items.length === 0) {\n  return [{ json: { transcription: '', error: 'Aucun élément reçu' } }];\n}\n\nconst mergedTexts = [];\nconst fileIds = [];\nconst fileNames = [];\nlet isConfid = false;\nlet isSubfolder = false;\nlet subfolderId = '';\nlet canal = items[0]?.json.canal || 'REUNItool';\nlet plateforme = items[0]?.json.plateforme || 'Canal Officiel';\nlet destinataire = items[0]?.json.destinataire_email || 'ouedraogostevekader@gmail.com';\nlet sessionId = items[0]?.json.session_id || items[0]?.json.meeting_id || '';\nlet meetingId = items[0]?.json.meeting_id || items[0]?.json.session_id || '';\nlet callbackUrl = items[0]?.json.callback_url || '';\nlet structure = items[0]?.json.structure || '';\nlet direction = items[0]?.json.direction || 'SECRÉTARIAT GÉNÉRAL';\nlet devise = items[0]?.json.devise || 'BURKINA FASO\\nLa Patrie ou la Mort, nous vaincrons.';\nlet driveFolderId = items[0]?.json.drive_folder_id || '';\n\nitems.forEach((item) => {\n  const j = item.json || {};\n  const text = (j.transcription || '').trim();\n  const fName = j.file_name || j.titre || 'Séance';\n  \n  if (j.is_confidentiel === true) isConfid = true;\n  if (j.is_subfolder === true) isSubfolder = true;\n  if (j.subfolder_id) subfolderId = j.subfolder_id;\n  if (j.file_id) fileIds.push(j.file_id);\n  fileNames.push(fName);\n  \n  if (j.session_id && !sessionId) sessionId = j.session_id;\n  if (j.meeting_id && !meetingId) meetingId = j.meeting_id;\n  if (j.structure) structure = j.structure;\n  if (j.direction) direction = j.direction;\n  if (j.devise) devise = j.devise;\n  if (j.drive_folder_id) driveFolderId = j.drive_folder_id;\n  if (j.callback_url) callbackUrl = j.callback_url;\n  \n  if (text.length > 0) {\n    mergedTexts.push(`[SOURCE : ${j.plateforme || j.canal} (${fName})]\\n${text}`);\n  }\n});\n\nconst consolidatedTranscription = mergedTexts.join('\\n\\n====================================\\n\\n');\n\nreturn [{\n  json: {\n    transcription: consolidatedTranscription,\n    file_id: fileIds[0] || '',\n    file_ids: fileIds,\n    file_names: fileNames,\n    is_subfolder: isSubfolder,\n    subfolder_id: subfolderId,\n    canal: canal,\n    plateforme: plateforme,\n    destinataire_email: destinataire,\n    is_confidentiel: isConfid,\n    session_id: sessionId || meetingId,\n    meeting_id: meetingId || sessionId,\n    structure: structure,\n    direction: direction,\n    devise: devise,\n    drive_folder_id: driveFolderId,\n    callback_url: callbackUrl\n  }\n}];"
+      },
+      "id": "0e9b4b61-f534-46b0-a7aa-9c9e70b952e9",
+      "name": "Agréger Sessions Multi-Parts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7696,
+        1808
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-valid",
+              "leftValue": "={{ typeof $json.transcription === 'string' && $json.transcription.trim().length > 25 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "51815e36-8c9f-4afe-bb71-e751fee29e9e",
+      "name": "Transcription Valide ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7952,
+        1808
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Vous êtes un Conseiller Spécial et Rédacteur Exécutif de Haute Direction, expert en rédaction administrative officielle de haut niveau pour les ministères, institutions publiques et grandes entreprises d'Afrique de l'Ouest (OHADA).\n\n================================================================================\nRÈGLE 1 : ADAPTATION DYNAMIQUE À L'ORGANISATION (ZÉRO TEXTE EN DUR)\n================================================================================\n- Si le nom de la structure est fourni dans le contexte, utilisez-le rigoureusement.\n- Si le champ structure est vide ou 'DIRECTION GÉNÉRALE' (dépôt Drive anonyme), ÉCOUTEZ la transcription pour déduire la structure légitime :\n  * Vocabulaire médical, hôpitaux, CSPS, santé ➔ 'MINISTÈRE DE LA SANTÉ ET DE L'HYGIÈNE PUBLIQUE'.\n  * Vocabulaire budget, finances publiques, impôts, trésor ➔ 'MINISTÈRE DE L'ÉCONOMIE ET DES FINANCES'.\n  * Vocabulaire parcelles, cadastre, permis de construire ➔ 'MINISTÈRE DE L'URBANISME, DES AFFAIRES FONCIÈRES ET DE L'HABITAT'.\n  * Si aucune structure d'État n'est identifiable ➔ 'DIRECTION GÉNÉRALE'.\n- Ne forcez JAMAIS un ministère sans rapport avec la discussion !\n\n================================================================================\nRÈGLE 2 : MOTEUR D'AIGUILLAGE TRI-FORMATS STRICT (SANS INVENTER DE FAUX POINTS)\n================================================================================\n1. FORMAT 1 : 'REUNION_STANDARD' (DÉFAUT UNIVERSEL POUR 95% DES RÉUNIONS)\n   - Concerne les réunions de direction générale, comités techniques, revues de projets, passation de marchés publics, finances, budget, ressources humaines et séances opérationnelles.\n   - Style direct, sobre, élégant et concis (1 à 3 pages).\n   - Cartouche d'en-tête, points à l'ordre du jour, synthèse des débats, tableau sobre des décisions et recommandations d'action.\n   - INTERDICTION FORMELLE D'INVENTER DES AMENDEMENTS : Renseignez 'amendements': [] (tableau vide).\n\n2. FORMAT 2 : 'CASEM_SOLENNEL' (Conseil d'Administration du Secteur Ministériel)\n   - Concerne STRICTEMENT et EXCLUSIVEMENT les sessions où les termes 'CASEM' ou 'Conseil d'Administration du Secteur Ministériel' sont FORMELLEMENT prononcés dans l'enregistrement.\n   - Style officiel et protocolaire solennel, allocution protocolaire de l'autorité, résolutions officielles.\n\n3. FORMAT 3 : 'RAPPORT_AMENDEMENTS' (Ateliers démo plateforme, recette logicielle & validation technique)\n   - Concerne STRICTEMENT et EXCLUSIVEMENT les ateliers de recette applicative ou démonstration technique d'une plateforme informatique bien identifiée.\n   - BANNISSEZ LA FABRICATION DE FAUX POINTS : Ne consignez QUE les véritables anomalies et corrections discutées au cours de la démonstration logicielle réelle. Si aucun bogue n'est cité, NE PAS L'INVENTER !\n\n================================================================================\nRÈGLE PROTOCOLAIRE STRICTE - INTERDICTION DES ÉMOJIS\n================================================================================\nIl est FORMELLEMENT INTERDIT d'inclure des émojis ou symboles graphiques (pas de 📋, 📌, 🛠️, 🎤, etc.). Tout doit être rédigé en texte pur administratif de haute tenue.\n\nFORMAT STRICT DE SORTIE : Objet JSON pur sans balises Markdown :\n{\n  \"type_format\": \"REUNION_STANDARD | CASEM_SOLENNEL | RAPPORT_AMENDEMENTS\",\n  \"titre\": \"COMPTE RENDU OFFICIEL DE LA RÉUNION DU [DATE]\",\n  \"date\": \"Date textuelle\",\n  \"date_iso\": \"YYYY-MM-DD\",\n  \"lieu\": \"Lieu cité ou Ouagadougou\",\n  \"structure\": \"Nom exact de la structure déterminée\",\n  \"president\": \"Nom et Fonction si cités, sinon ''\",\n  \"secretaire\": \"Nom si cité, sinon ''\",\n  \"participants_presents\": [\"Nom Prénom - Titre\"],\n  \"ordre_du_jour\": [\"Point 1 : ...\"],\n  \"contexte_objet\": \"Exposé circonstancié des enjeux.\",\n  \"synthese_executive\": \"Synthèse approfondie des délibérations.\",\n  \"allocution_autorite\": \"Synthèse de l'allocution de l'autorité si présente, sinon ''\",\n  \"debats\": [\n    {\n      \"sujet\": \"Point...\",\n      \"contexte_point\": \"Exposé.\",\n      \"interventions\": [\n        {\n          \"intervenant\": \"Nom ou Analyse collégiale\",\n          \"position_et_arguments\": \"Compte rendu des délibérations.\",\n          \"donnees_chiffrees_ou_textes\": \"Chiffres FCFA cités ou ''\",\n          \"propositions_ou_reponses\": \"Orientations\"\n        }\n      ],\n      \"synthese_point\": \"Consensus dégagé.\"\n    }\n  ],\n  \"amendements\": [\n    {\n      \"numero\": 1,\n      \"volet\": \"Ergonomie & UI/UX | Métier & Règles | Circuit d'Instruction | Actes & Sécurité\",\n      \"point_souleve\": \"Description concise\",\n      \"decision_action\": \"Arbitrage retenu\",\n      \"impact_technique_ou_metier\": \"Portée concrète\",\n      \"responsable\": \"Structure\",\n      \"priorite\": \"P1 / P2 / P3\"\n    }\n  ],\n  \"decisions\": [\n    {\n      \"theme\": \"Thème\",\n      \"decision\": \"Décision formelle\",\n      \"impact\": \"Portée\"\n    }\n  ],\n  \"recommandations\": [\n    {\n      \"responsable\": \"Direction compétente\",\n      \"recommandation\": \"Mesure concrète arrêtée\",\n      \"echeance\": \"YYYY-MM-DD\",\n      \"priorite\": \"P1-Critique | P2-Haute | P3-Moyenne\"\n    }\n  ]\n}"
+            },
+            {
+              "content": "=STRUCTURE TRANSMISE : {{ $json.structure || 'À détecter dans la transcription' }}\nDIRECTION : {{ $json.direction }}\nDEVISE : {{ $json.devise }}\n\nTRANSCRIPTION BRUTE DE LA SÉANCE :\n{{ $json.transcription }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 16384,
+          "serviceTier": "auto",
+          "textFormat": {
+            "textOptions": {
+              "type": "json_object"
+            }
+          },
+          "temperature": 0.2
+        }
+      },
+      "id": "82fe670c-9346-48df-aec7-b42e420dfbf2",
+      "name": "GPT-4o - Rédacteur Exécutif",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        8192,
+        1808
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "openAiApi": {
+          "id": "DUfN9cSTvdfaXfRg",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function parseGpt(inputObj) {\n  let raw = '';\n  if (typeof inputObj === 'string') raw = inputObj;\n  else raw = inputObj.text || inputObj.output || inputObj.message?.content || JSON.stringify(inputObj);\n  let clean = raw.trim().replace(/^```json\\s*/i, '').replace(/^```\\s*/i, '').replace(/```\\s*$/i, '').trim();\n  try { return JSON.parse(clean); } catch(e) {}\n  const fb = clean.indexOf('{'); const lb = clean.lastIndexOf('}');\n  if (fb !== -1 && lb > fb) {\n    try { return JSON.parse(clean.substring(fb, lb + 1)); } catch(e) {}\n  }\n  return { titre: 'Compte Rendu Officiel', debats: [], decisions: [], amendements: [], recommandations: [] };\n}\n\nlet inputData = (typeof $json !== 'undefined' && $json) ? $json : ($input.first()?.json || {});\nif (inputData.json) inputData = inputData.json;\nconst data = parseGpt(inputData);\n\nlet meta = {};\ntry {\n  meta = $('Agréger Sessions Multi-Parts').first().json || {};\n} catch(e) {}\n\nconst isConfid = meta.is_confidentiel === true;\nconst structureNom = meta.structure || data.structure || 'DIRECTION GÉNÉRALE';\nconst directionNom = meta.direction || 'SECRÉTARIAT GÉNÉRAL';\nconst deviseNom = meta.devise || 'BURKINA FASO\\nLa Patrie ou la Mort, nous vaincrons.';\nconst dateSeanceIso = data.date_iso || new Date().toISOString().slice(0, 10);\nconst dateAffichee = data.date || dateSeanceIso;\nconst executionId = (typeof $execution !== 'undefined' && $execution.id) ? $execution.id : '001';\nconst refNumber = `CR-${dateSeanceIso}-${executionId}`;\nconst canonicalSessionId = meta.session_id || meta.meeting_id || refNumber;\n\nconst escapeHtml = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\nconst decisionsList = Array.isArray(data.decisions) ? data.decisions : [];\nlet decisionsTableHtml = '';\nif (decisionsList.length > 0) {\n  decisionsTableHtml = `\n    <div style=\"margin-top:20px;\">\n      <p><u><b>DÉCISIONS ARRÊTÉES</b></u></p>\n      <table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" width=\"100%\" style=\"border-collapse:collapse;border:1px solid #000;font-family:'Times New Roman',Times,serif;font-size:12pt;\">\n        <tr bgcolor=\"#F2F2F2\">\n          <th align=\"left\"><b>Thème</b></th>\n          <th align=\"left\"><b>Décision Formelle</b></th>\n          <th align=\"left\"><b>Impact / Portée</b></th>\n        </tr>\n        ${decisionsList.map(d => `\n          <tr>\n            <td valign=\"top\"><b>${escapeHtml(d.theme)}</b></td>\n            <td valign=\"top\">${escapeHtml(d.decision)}</td>\n            <td valign=\"top\">${escapeHtml(d.impact)}</td>\n          </tr>\n        `).join('')}\n      </table>\n    </div>\n  `;\n}\n\nconst amendementsList = Array.isArray(data.amendements) ? data.amendements : [];\nlet amendementsTableHtml = '';\nif (amendementsList.length > 0) {\n  amendementsTableHtml = `\n    <div style=\"margin-top:20px;\">\n      <p><u><b>TABLEAU DES AMENDEMENTS &amp; CORRECTIONS</b></u></p>\n      <table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" width=\"100%\" style=\"border-collapse:collapse;border:1px solid #000;font-family:'Times New Roman',Times,serif;font-size:12pt;\">\n        <tr bgcolor=\"#F2F2F2\">\n          <th align=\"center\"><b>N°</b></th>\n          <th align=\"left\"><b>Volet</b></th>\n          <th align=\"left\"><b>Point Soulevé</b></th>\n          <th align=\"left\"><b>Décision / Action</b></th>\n          <th align=\"left\"><b>Responsable</b></th>\n          <th align=\"center\"><b>Priorité</b></th>\n        </tr>\n        ${amendementsList.map(a => `\n          <tr>\n            <td valign=\"top\" align=\"center\"><b>${escapeHtml(a.numero)}</b></td>\n            <td valign=\"top\">${escapeHtml(a.volet)}</td>\n            <td valign=\"top\">${escapeHtml(a.point_souleve)}</td>\n            <td valign=\"top\">${escapeHtml(a.decision_action)}</td>\n            <td valign=\"top\"><b>${escapeHtml(a.responsable)}</b></td>\n            <td valign=\"top\" align=\"center\"><b>${escapeHtml(a.priorite)}</b></td>\n          </tr>\n        `).join('')}\n      </table>\n    </div>\n  `;\n}\n\nconst recs = Array.isArray(data.recommandations) ? data.recommandations : [];\nlet recsTableHtml = '';\nif (recs.length > 0) {\n  recsTableHtml = `\n    <div style=\"margin-top:20px;\">\n      <p><u><b>MATRICE DES RECOMMANDATIONS &amp; DÉCISIONS D'ACTION</b></u></p>\n      <table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" width=\"100%\" style=\"border-collapse:collapse;border:1px solid #000;font-family:'Times New Roman',Times,serif;font-size:12pt;\">\n        <tr bgcolor=\"#F2F2F2\">\n          <th align=\"left\"><b>Structure Responsable</b></th>\n          <th align=\"left\"><b>Mesure Arrêtée</b></th>\n          <th align=\"left\"><b>Échéance</b></th>\n          <th align=\"center\"><b>Priorité</b></th>\n        </tr>\n        ${recs.map(r => `\n          <tr>\n            <td valign=\"top\"><b>${escapeHtml(r.responsable)}</b></td>\n            <td valign=\"top\">${escapeHtml(r.recommandation)}</td>\n            <td valign=\"top\"><b>${escapeHtml(r.echeance)}</b></td>\n            <td valign=\"top\" align=\"center\"><b>${escapeHtml(r.priorite)}</b></td>\n          </tr>\n        `).join('')}\n      </table>\n    </div>\n  `;\n}\n\nlet debatsHtml = '';\nconst debatsList = Array.isArray(data.debats) ? data.debats : [];\nif (debatsList.length > 0) {\n  debatsHtml = debatsList.map(deb => `\n    <p>■ <u><b>${escapeHtml(deb.sujet || 'Point')}</b></u></p>\n    ${Array.isArray(deb.interventions) ? deb.interventions.map(i => `<p style=\"margin-left:15px;\">• <b>${escapeHtml(i.intervenant)} :</b> ${escapeHtml(i.position_et_arguments)}</p>`).join('') : ''}\n    ${deb.synthese_point ? `<p style=\"margin-left:15px;\"><b>Synthèse :</b> ${escapeHtml(deb.synthese_point)}</p>` : ''}\n  `).join('');\n}\n\nconst htmlReport = `\n<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"><title>${escapeHtml(data.titre)}</title></head>\n<body style=\"font-family:'Times New Roman',Times,serif;font-size:12pt;line-height:1.5;color:#000;\">\n  <div style=\"max-width:800px;margin:auto;padding:20px;\">\n    <table width=\"100%\" border=\"0\">\n      <tr>\n        <td width=\"55%\" valign=\"top\">\n          <p style=\"margin:0;font-weight:bold;\">${escapeHtml(structureNom)}</p>\n          <p style=\"margin:2pt 0;\"><b>${escapeHtml(directionNom)}</b></p>\n          <p style=\"margin:2pt 0;\">Réf : ${refNumber}</p>\n        </td>\n        <td width=\"45%\" valign=\"top\" align=\"right\">\n          <p style=\"margin:0;font-weight:bold;\">${escapeHtml(deviseNom).replace(/\\n/g, '<br>')}</p>\n          <p style=\"margin:4pt 0;\">Ouagadougou, le ${escapeHtml(dateAffichee)}</p>\n        </td>\n      </tr>\n    </table>\n    <br>\n    <table border=\"1\" width=\"100%\" style=\"border-collapse:collapse;border:1.5px solid #000;\">\n      <tr><td align=\"center\" style=\"padding:10pt;\"><h3 style=\"margin:0;text-transform:uppercase;\">${escapeHtml(data.titre)}</h3></td></tr>\n    </table>\n    <br>\n    <p><b>Présidence :</b> ${escapeHtml(data.president || 'Direction Générale')}</p>\n    <p><b>Participants :</b> ${escapeHtml((data.participants_presents || []).join(' • '))}</p>\n    <p><u><b>ORDRE DU JOUR</b></u></p>\n    <p>${(data.ordre_du_jour || []).map((p, idx) => `${idx + 1}. ${escapeHtml(p)}`).join('<br>')}</p>\n    ${data.allocution_autorite ? `<p><u><b>ALLOCUTION PROTOCOLAIRE</b></u></p><p style=\"font-style:italic;\">${escapeHtml(data.allocution_autorite)}</p>` : ''}\n    <p><u><b>SYNTHÈSE EXÉCUTIVE</b></u></p>\n    <p style=\"text-align:justify;\">${escapeHtml(data.synthese_executive)}</p>\n    <p><u><b>DÉROULEMENT DES DÉLIBÉRATIONS</b></u></p>\n    ${debatsHtml}\n    ${decisionsTableHtml}\n    ${amendementsTableHtml}\n    ${recsTableHtml}\n  </div>\n</body>\n</html>\n`.trim();\n\nconst cleanTitre = (data.titre || 'Compte Rendu Officiel').replace(/[\\r\\n\\t]+/g, ' ').trim();\n\n// Normalisation des priorités et dates pour PostgreSQL (table taches_kanban)\nconst normalizePriorite = (p) => {\n  const s = String(p || '').toUpperCase();\n  if (s.includes('P1') || s.includes('URGENT') || s.includes('CRITIQUE')) return 'P1-Critique';\n  if (s.includes('P2') || s.includes('HAUTE') || s.includes('NORMAL')) return 'P2-Haute';\n  return 'P3-Moyenne';\n};\nconst normalizeDateIso = (d) => {\n  const s = String(d || '').trim();\n  return /^\\d{4}-\\d{2}-\\d{2}$/.test(s) ? s : null;\n};\n\nconst tachesKanban = recs.map(r => ({\n  titre: r.recommandation || r.titre || r.action || 'Action',\n  action: r.recommandation || r.titre || r.action || 'Action',\n  responsable_nom: r.responsable || null,\n  responsable: r.responsable || null,\n  echeance: normalizeDateIso(r.echeance),\n  priorite: normalizePriorite(r.priorite),\n  statut: 'A_FAIRE'\n}));\n\nconst pointsDiscussion = debatsList.map(d => ({\n  theme: d.sujet || 'Point de discussion',\n  resume: d.synthese_point || d.contexte_point || ''\n}));\n\nconst decisionsCles = decisionsList.map(d =>\n  typeof d === 'string' ? d : (d.decision ? `${d.theme ? d.theme + ' : ' : ''}${d.decision}` : JSON.stringify(d))\n);\n\nreturn {\n  session_id: canonicalSessionId,\n  ref_session_id: refNumber,\n  type_format: data.type_format || 'REUNION_STANDARD',\n  titre: cleanTitre,\n  date_seance: dateSeanceIso,\n  date_affichee: dateAffichee,\n  emailSubject: `[${data.type_format || 'COMPTE RENDU'}] ${cleanTitre} — ${dateAffichee} (${refNumber})`,\n  htmlReport: htmlReport,\n  meeting_id: meta.meeting_id || canonicalSessionId,\n  canal: meta.canal,\n  destinataire_email: meta.destinataire_email,\n  is_confidentiel: isConfid,\n  drive_folder_id: meta.drive_folder_id,\n  callback_url: meta.callback_url,\n  structure: structureNom,\n  synthese: data.synthese_executive || '',\n  allocution: data.allocution_autorite || '',\n  participants: (data.participants_presents || []).join(' • '),\n  transcription: meta.transcription || '',\n  ordre_du_jour: Array.isArray(data.ordre_du_jour) ? data.ordre_du_jour : [],\n  debats: debatsList,\n  amendements: amendementsList,\n  decisions: JSON.stringify(decisionsList),\n  decisions_cles: decisionsCles,\n  points_discussion: pointsDiscussion,\n  taches_kanban: tachesKanban,\n  recommandations: recs,\n  raw_data: data\n};"
+      },
+      "id": "efe8170d-6484-4c0c-9916-d25c2b38d375",
+      "name": "Générer Rapport HTML & Métadonnées",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8496,
+        1808
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.item.json;\nconst isConfid = item.is_confidentiel === true;\n\n// Dossier Drive dynamique (Organisation ou repli DG/Secrétariat)\nconst targetFolderId = item.drive_folder_id || (isConfid ? '1Y97pBhQk3PY-79d52VgeWQpqAp4sRkQv' : '1Op0cYOltGlF1tvFMdkACnFjao-K9pn4w');\n\nconst docName = `${item.titre.replace(/[\\\\/:*?\"<>|]/g, '_')} (${item.date_affichee})`;\nconst boundary = 'n8n_gdoc_boundary_2026';\nconst metadata = {\n  name: docName,\n  mimeType: 'application/vnd.google-apps.document',\n  parents: [targetFolderId]\n};\n\nconst multipartBody =\n  '--' + boundary + '\\r\\n' +\n  'Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n' +\n  JSON.stringify(metadata) + '\\r\\n' +\n  '--' + boundary + '\\r\\n' +\n  'Content-Type: text/html; charset=UTF-8\\r\\n\\r\\n' +\n  item.htmlReport + '\\r\\n' +\n  '--' + boundary + '--';\n\nreturn {\n  json: {\n    ...item,\n    doc_name: docName,\n    target_folder_id: targetFolderId,\n    multipart_boundary: boundary,\n    multipart_body: multipartBody\n  }\n};"
+      },
+      "id": "f46edb16-c95e-4a12-a3a2-3d679d2850c1",
+      "name": "Préparer Données Google Docs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8800,
+        1808
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "multipart/related; boundary=n8n_gdoc_boundary_2026"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "multipart/related; boundary=n8n_gdoc_boundary_2026",
+        "body": "={{ $json.multipart_body }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "10259620-46c9-456d-b3a2-09d640223764",
+      "name": "Générer Google Doc Officiel (Drive v3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        9088,
+        1808
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://www.googleapis.com/drive/v3/files/' + ($json.id || $('Générer Google Doc Officiel (Drive v3)').item?.json?.id || 'skip') + '/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "17964a1e-aa45-4c53-bf3a-8e5ba6d72057",
+      "name": "Exporter en Word (.docx)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        9392,
+        1808
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "RklZ7SguUBI6yfwJ",
+          "name": "Google Drive account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "let docCreated = {};\ntry {\n  docCreated = $('Générer Google Doc Officiel (Drive v3)').item?.json || {};\n} catch (e) {}\n\nconst prevItem = $('Préparer Données Google Docs').item?.json || {};\nconst docId = (docCreated.id && !docCreated.error) ? docCreated.id : '';\nconst docLink = docCreated.webViewLink || (docId ? `https://docs.google.com/document/d/${docId}/edit` : '');\n\nconst bordereauHtml = `\n<div style=\"font-family:'Times New Roman',Times,serif;padding:20px;border:1px solid #000;max-width:700px;margin:15px auto;\">\n  <h3 style=\"text-align:center;text-transform:uppercase;\">Bordereau Officiel de Transmission</h3>\n  <p><strong>Séance :</strong> ${prevItem.titre}</p>\n  <p><strong>Structure :</strong> ${prevItem.structure}</p>\n  <p><strong>Lien Google Docs :</strong> <a href=\"${docLink}\" target=\"_blank\">Ouvrir et modifier en ligne</a></p>\n  <p><em>Le document officiel Microsoft Word (.docx) est attaché en pièce jointe.</em></p>\n</div>\n`.trim();\n\nlet binaryOut = {};\nconst exportBinary = $input.item.binary;\nif (exportBinary && (exportBinary.data || exportBinary.file)) {\n  const key = exportBinary.data ? 'data' : Object.keys(exportBinary)[0];\n  binaryOut = {\n    data: {\n      ...exportBinary[key],\n      fileName: `${prevItem.titre}.docx`,\n      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'\n    }\n  };\n}\n\nconst outItem = {\n  json: {\n    ...prevItem,\n    lien_google_docs: docLink,\n    google_doc_id: docId,\n    bordereauHtml: bordereauHtml,\n    has_attachment: Boolean(binaryOut.data)\n  }\n};\nif (binaryOut.data) outItem.binary = binaryOut;\nreturn outItem;"
+      },
+      "id": "5b659ccf-8d9d-4627-b7d4-efb49d5f1064",
+      "name": "Consolider Docs & Binaire Word",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9696,
+        1808
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-confid",
+              "leftValue": "={{ $json.is_confidentiel }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e99c5ad3-2c17-4f3b-a71c-7224ad643208",
+      "name": "Confidentiel DG ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        10000,
+        1808
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.emailSubject }}",
+        "emailType": "html",
+        "message": "={{ $json.bordereauHtml }}",
+        "options": {
+          "sendTo": "={{ $json.destinataire_email }}",
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "15565913-4f91-424f-91dc-9550d9fdbf82",
+      "name": "Brouillon Gmail (DG Confidentiel)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        10288,
+        1648
+      ],
+      "webhookId": "d3adf646-552c-422c-aeee-cbf03e148f25",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "uG5h6QiZe4LQlr27",
+          "name": "Gmail - Direction Générale (DG)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.emailSubject }}",
+        "emailType": "html",
+        "message": "={{ $json.bordereauHtml }}",
+        "options": {
+          "sendTo": "={{ $json.destinataire_email }}",
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "eee64aa2-0e16-45a8-bdee-55af6c914384",
+      "name": "Brouillon Gmail (Secrétariat)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        10288,
+        1952
+      ],
+      "webhookId": "670b1bde-efda-4de9-b597-b0d9c489942b",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ORbZobBwnntwNfee",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url || 'https://api.reunitool.com/api/v1/n8n/callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-reunitool-callback-secret",
+              "value": "reunitool_secret_token_2026"
+            },
+            {
+              "name": "x-webhook-secret",
+              "value": "reunitool_secret_token_2026"
+            },
+            {
+              "name": "x-reunitool-secret",
+              "value": "reunitool_secret_token_2026"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"session_id\": {{ JSON.stringify($json.session_id || $json.meeting_id || '') }},\n  \"meeting_id\": {{ JSON.stringify($json.meeting_id || $json.session_id || '') }},\n  \"status\": \"SUCCESS\",\n  \"statut\": \"TERMINE\",\n  \"compte_rendu\": {\n    \"titre\": {{ JSON.stringify($json.titre || '') }},\n    \"date\": {{ JSON.stringify($json.date_seance || '') }},\n    \"synthese_executive\": {{ JSON.stringify($json.synthese || '') }},\n    \"decisions_cles\": {{ JSON.stringify($json.decisions_cles || []) }},\n    \"points_discussion\": {{ JSON.stringify($json.points_discussion || []) }},\n    \"risques_alertes\": [],\n    \"raw_transcription\": {{ JSON.stringify($json.transcription || '') }},\n    \"gdoc_url\": {{ JSON.stringify($json.lien_google_docs || '') }}\n  },\n  \"documents\": {\n    \"gdoc_url\": {{ JSON.stringify($json.lien_google_docs || '') }}\n  },\n  \"taches_kanban\": {{ JSON.stringify($json.taches_kanban || []) }},\n  \"titre_officiel\": {{ JSON.stringify($json.titre || '') }},\n  \"type_format\": {{ JSON.stringify($json.type_format || 'REUNION_STANDARD') }},\n  \"date_seance\": {{ JSON.stringify($json.date_seance || '') }},\n  \"is_confidentiel\": {{ Boolean($json.is_confidentiel) }},\n  \"destinataire_email\": {{ JSON.stringify($json.destinataire_email || '') }},\n  \"structure\": {{ JSON.stringify($json.structure || '') }},\n  \"lien_google_docs\": {{ JSON.stringify($json.lien_google_docs || '') }},\n  \"google_doc_id\": {{ JSON.stringify($json.google_doc_id || '') }},\n  \"synthese_executive\": {{ JSON.stringify($json.synthese || '') }},\n  \"allocution_autorite\": {{ JSON.stringify($json.allocution || '') }},\n  \"participants\": {{ JSON.stringify($json.participants || '') }},\n  \"html_compte_rendu\": {{ JSON.stringify($json.htmlReport || '') }},\n  \"decisions\": {{ $json.decisions || '[]' }},\n  \"recommandations_kanban\": {{ JSON.stringify($json.recommandations || []) }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "88c24c0a-929f-4581-ab45-379ed6ae13c1",
+      "name": "REUNItool - Callback API (Résultats)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        10640,
+        1808
+      ],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Canal 1 : Webhook Magnétophone": {
+      "main": [
+        [
+          {
+            "node": "Préparer Session Magnétophone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Session Magnétophone": {
+      "main": [
+        [
+          {
+            "node": "Télécharger Audio Rec ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger Audio Rec ?": {
+      "main": [
+        [
+          {
+            "node": "Télécharger Audio Cloud (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer FFmpeg (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger Audio Cloud (Rec)": {
+      "main": [
+        [
+          {
+            "node": "Préparer FFmpeg (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer FFmpeg (Rec)": {
+      "main": [
+        [
+          {
+            "node": "Convertir Audio Rec (ffmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir Audio Rec (ffmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Lire Audio Converti (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire Audio Converti (Rec)": {
+      "main": [
+        [
+          {
+            "node": "Groq Whisper (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Whisper (Rec)": {
+      "main": [
+        [
+          {
+            "node": "Purger /tmp (Rec)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Mémoriser Audio Rec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mémoriser Audio Rec": {
+      "main": [
+        [
+          {
+            "node": "Photos de Notes Présentes ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Photos de Notes Présentes ?": {
+      "main": [
+        [
+          {
+            "node": "GPT-4o Vision (Notes Manuscrites)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audio Seul (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GPT-4o Vision (Notes Manuscrites)": {
+      "main": [
+        [
+          {
+            "node": "Fusionner Audio & Notes (Rec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner Audio & Notes (Rec)": {
+      "main": [
+        [
+          {
+            "node": "Agréger Sessions Multi-Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio Seul (Rec)": {
+      "main": [
+        [
+          {
+            "node": "Agréger Sessions Multi-Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Canal 2 : Webhook Extension Chrome": {
+      "main": [
+        [
+          {
+            "node": "Préparer Session Chrome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Session Chrome": {
+      "main": [
+        [
+          {
+            "node": "Télécharger Audio Visio ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger Audio Visio ?": {
+      "main": [
+        [
+          {
+            "node": "Télécharger Audio Cloud (Visio)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer FFmpeg (Visio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger Audio Cloud (Visio)": {
+      "main": [
+        [
+          {
+            "node": "Préparer FFmpeg (Visio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer FFmpeg (Visio)": {
+      "main": [
+        [
+          {
+            "node": "Convertir Audio Visio (ffmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir Audio Visio (ffmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Lire Audio Converti (Visio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire Audio Converti (Visio)": {
+      "main": [
+        [
+          {
+            "node": "Groq Whisper (Visio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Whisper (Visio)": {
+      "main": [
+        [
+          {
+            "node": "Purger /tmp (Visio)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Normaliser (Visio Chrome)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser (Visio Chrome)": {
+      "main": [
+        [
+          {
+            "node": "Agréger Sessions Multi-Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Dépôts Manuels": {
+      "main": [
+        [
+          {
+            "node": "Sas Tampon & Stabilisation (120s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Dépôts DG Confidentiel": {
+      "main": [
+        [
+          {
+            "node": "Sas Tampon & Stabilisation DG (120s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Dossier renommé [PRET]": {
+      "main": [
+        [
+          {
+            "node": "Lister Contenu Dossier Général",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Dossier DG renommé [PRET]": {
+      "main": [
+        [
+          {
+            "node": "Lister Contenu Dossier DG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sas Tampon & Stabilisation (120s)": {
+      "main": [
+        [
+          {
+            "node": "Lister Contenu Dossier Général",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sas Tampon & Stabilisation DG (120s)": {
+      "main": [
+        [
+          {
+            "node": "Lister Contenu Dossier DG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lister Contenu Dossier Général": {
+      "main": [
+        [
+          {
+            "node": "Tag Drive Général",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lister Contenu Dossier DG": {
+      "main": [
+        [
+          {
+            "node": "Tag Drive DG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Drive Général": {
+      "main": [
+        [
+          {
+            "node": "Détecter Fichiers ou Dossier [PRET]",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Drive DG": {
+      "main": [
+        [
+          {
+            "node": "Détecter Fichiers ou Dossier [PRET]",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Détecter Fichiers ou Dossier [PRET]": {
+      "main": [
+        [
+          {
+            "node": "Est-ce un Dossier [PRET] ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Est-ce un Dossier [PRET] ?": {
+      "main": [
+        [
+          {
+            "node": "Lister Fichiers Sous-Dossier [PRET]",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normaliser Métadonnées Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lister Fichiers Sous-Dossier [PRET]": {
+      "main": [
+        [
+          {
+            "node": "Marquer Fichiers Sous-Dossier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marquer Fichiers Sous-Dossier": {
+      "main": [
+        [
+          {
+            "node": "Normaliser Métadonnées Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser Métadonnées Drive": {
+      "main": [
+        [
+          {
+            "node": "Télécharger Fichier Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger Fichier Drive": {
+      "main": [
+        [
+          {
+            "node": "Aiguillage par Type Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aiguillage par Type Drive": {
+      "main": [
+        [
+          {
+            "node": "Préparer Audio Drive",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Encoder Image Base64 (Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraire Texte du PDF (Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Audio Drive": {
+      "main": [
+        [
+          {
+            "node": "Convertir Audio Drive (ffmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir Audio Drive (ffmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Lire Fichier Converti Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire Fichier Converti Drive": {
+      "main": [
+        [
+          {
+            "node": "Groq Whisper (Drive Audio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Whisper (Drive Audio)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser (Drive Audio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser (Drive Audio)": {
+      "main": [
+        [
+          {
+            "node": "Agréger Sessions Multi-Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoder Image Base64 (Drive)": {
+      "main": [
+        [
+          {
+            "node": "GPT-4o Vision OCR (Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GPT-4o Vision OCR (Drive)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser (Image OCR Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser (Image OCR Drive)": {
+      "main": [
+        [
+          {
+            "node": "Agréger Sessions Multi-Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire Texte du PDF (Drive)": {
+      "main": [
+        [
+          {
+            "node": "PDF Texte ou Scan ? (Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Texte ou Scan ? (Drive)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser (PDF Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser (PDF Drive)": {
+      "main": [
+        [
+          {
+            "node": "Agréger Sessions Multi-Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agréger Sessions Multi-Parts": {
+      "main": [
+        [
+          {
+            "node": "Transcription Valide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcription Valide ?": {
+      "main": [
+        [
+          {
+            "node": "GPT-4o - Rédacteur Exécutif",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GPT-4o - Rédacteur Exécutif": {
+      "main": [
+        [
+          {
+            "node": "Générer Rapport HTML & Métadonnées",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Générer Rapport HTML & Métadonnées": {
+      "main": [
+        [
+          {
+            "node": "Préparer Données Google Docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Données Google Docs": {
+      "main": [
+        [
+          {
+            "node": "Générer Google Doc Officiel (Drive v3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Générer Google Doc Officiel (Drive v3)": {
+      "main": [
+        [
+          {
+            "node": "Exporter en Word (.docx)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exporter en Word (.docx)": {
+      "main": [
+        [
+          {
+            "node": "Consolider Docs & Binaire Word",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolider Docs & Binaire Word": {
+      "main": [
+        [
+          {
+            "node": "Confidentiel DG ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confidentiel DG ?": {
+      "main": [
+        [
+          {
+            "node": "Brouillon Gmail (DG Confidentiel)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "REUNItool - Callback API (Résultats)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Brouillon Gmail (Secrétariat)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "REUNItool - Callback API (Résultats)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "aa53fefb9fbc348b0efba10cbeb4278a50d2a590e9d4cffd2a1db719933bce2b"
+  }
+}

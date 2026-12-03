@@ -90,8 +90,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // Profile data from authenticated session
   const userName = user ? `${user.prenom} ${user.nom}` : 'Utilisateur Connecté';
   const userEmail = user?.email || 'Non renseigné';
-  const orgName = user?.organisation_nom || user?.organisation_id || 'Organisation non renseignée';
+  const orgName = user?.organisation_nom || 'Organisation non renseignée';
   const userRole = user?.role || 'agent';
+  const canManageOrganization = ['super_admin', 'directeur_cabinet'].includes(userRole);
+  const settingsGroups = [
+    {
+      label: 'Mon compte',
+      items: [
+        { id: 'profile' as const, label: 'Profil', icon: User },
+        { id: 'security' as const, label: 'Sécurité et audit', icon: Shield }
+      ]
+    },
+    {
+      label: 'Organisation',
+      items: [
+        { id: 'organization' as const, label: 'Organisation', icon: Building },
+        ...(canManageOrganization
+          ? [
+              { id: 'structures' as const, label: 'Directions et structures', icon: Layers },
+              { id: 'users' as const, label: 'Utilisateurs', icon: Users }
+            ]
+          : [])
+      ]
+    },
+    {
+      label: 'Outils',
+      items: [
+        ...(canManageOrganization
+          ? [{ id: 'templates' as const, label: 'Modèles de comptes rendus', icon: FileText }]
+          : []),
+        { id: 'integrations' as const, label: 'Intégrations', icon: Puzzle }
+      ]
+    }
+  ];
 
   const formatRole = (r: string) => {
     switch (r) {
@@ -414,7 +445,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="p-6 sm:p-8 max-w-4xl mx-auto space-y-8 animate-in fade-in duration-200">
+    <div className="mx-auto max-w-[1440px] space-y-6 p-5 sm:space-y-7 sm:p-7 2xl:p-8 animate-in fade-in duration-200">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
           Paramètres
@@ -426,41 +457,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {isDemoMode && <p className="workspace-notice">Espace de démonstration · La gestion des utilisateurs, des modèles et des intégrations est disponible dans votre espace connecté.</p>}
       {settingsError && <p className="workspace-error" role="alert">{settingsError}</p>}
-      {/* Tabs */}
-      <div className="flex border-b border-neutral-200 dark:border-neutral-800 gap-6 text-xs font-medium overflow-x-auto">
-        {[
-          { id: 'profile' as const, label: 'Profil', icon: User },
-          { id: 'organization' as const, label: 'Organisation', icon: Building },
-          ...(['super_admin', 'directeur_cabinet'].includes(userRole)
-            ? [
-                { id: 'structures' as const, label: 'Directions & Structures', icon: Layers },
-                { id: 'users' as const, label: 'Utilisateurs', icon: Users }
-              ]
-            : []),
-          ...(['super_admin', 'directeur_cabinet'].includes(userRole)
-            ? [{ id: 'templates' as const, label: 'Modèles de comptes rendus', icon: FileText }]
-            : []),
-          { id: 'integrations' as const, label: 'Intégrations', icon: Puzzle },
-          { id: 'security' as const, label: 'Sécurité & Audit', icon: Shield }
-        ].map(tab => {
-          const Icon = tab.icon;
-          const isActive = activeSection === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSection(tab.id as any)}
-              className={`pb-3 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                isActive
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-semibold'
-                  : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start lg:gap-7 xl:gap-9">
+        <label className="block lg:hidden">
+          <span className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Rubrique des paramètres</span>
+          <select
+            aria-label="Rubrique des paramètres"
+            value={activeSection}
+            onChange={event => setActiveSection(event.target.value as SettingsSection)}
+            className="h-11 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-800 shadow-xs outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+          >
+            {settingsGroups.map(group => (
+              <optgroup key={group.label} label={group.label}>
+                {group.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+
+        <nav aria-label="Navigation des paramètres" className="hidden rounded-xl border border-neutral-200 bg-white p-2 shadow-xs dark:border-neutral-800 dark:bg-neutral-900 lg:block lg:sticky lg:top-6">
+          {settingsGroups.map(group => (
+            <div key={group.label} className="mb-3 last:mb-0">
+              <h2 className="px-3 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400 dark:text-neutral-500">
+                {group.label}
+              </h2>
+              <div className="space-y-0.5">
+                {group.items.map(item => {
+                  const Icon = item.icon;
+                  const isActive = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => setActiveSection(item.id)}
+                      className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${
+                        isActive
+                          ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="min-w-0 space-y-6">
 
       {/* Profile Section (Read-only without fake save) */}
       {activeSection === 'profile' && (
@@ -1386,6 +1432,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 };

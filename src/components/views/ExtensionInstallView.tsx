@@ -13,6 +13,7 @@ import {
   ArrowRight,
   FolderArchive
 } from 'lucide-react';
+import { Brand } from '../public/Brand';
 
 interface ExtensionInstallViewProps {}
 
@@ -196,12 +197,7 @@ The full source code for the Chrome Extension is in the /chrome-extension folder
           <div className="w-full max-w-[340px] mx-auto bg-white dark:bg-neutral-900 border-2 border-neutral-300 dark:border-neutral-700 rounded-2xl shadow-xl overflow-hidden text-neutral-900 dark:text-neutral-100">
             {/* Browser extension top frame */}
             <div className="h-10 px-4 bg-neutral-100 dark:bg-neutral-800 border-b border-neutral-200 dark:border-neutral-700 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-5 rounded bg-indigo-600 text-white flex items-center justify-center font-bold text-[10px]">
-                  R
-                </div>
-                <span className="text-xs font-bold tracking-tight">Reunitool</span>
-              </div>
+              <Brand size="compact" />
               <span className="w-2 h-2 rounded-full bg-emerald-500" title="Connecté"></span>
             </div>
 
