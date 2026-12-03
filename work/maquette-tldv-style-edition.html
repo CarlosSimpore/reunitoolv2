@@ -1,0 +1,220 @@
+<div id="reunitool-tldv-inspired-editor" aria-label="Maquette de gestion et édition des modèles">
+  <style>
+    #reunitool-tldv-inspired-editor {
+      --brand: light-dark(#2450d8, #7895ff);
+      --navy: light-dark(#203c87, #dfe7ff);
+      --navy-deep: light-dark(#1b326f, #14234b);
+      --ink: light-dark(#26334c, #e8edf7);
+      --muted: light-dark(#69758a, #aab7ce);
+      --line: light-dark(#d8deea, #3b465b);
+      --surface: light-dark(#fff, #202a3c);
+      --canvas: light-dark(#f4f5f8, #101827);
+      --soft-blue: light-dark(#edf2ff, #263451);
+      --red: light-dark(#c43c43, #ff9b9e);
+      color: var(--ink);
+      font: 400 14px/1.5 Inter, "Segoe UI", Arial, sans-serif;
+      width: 100%;
+    }
+    #reunitool-tldv-inspired-editor * { box-sizing: border-box; }
+    #reunitool-tldv-inspired-editor .frame { background: var(--canvas); border: 1px solid var(--line); overflow: hidden; }
+    #reunitool-tldv-inspired-editor .top { align-items: center; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; height: 54px; justify-content: space-between; padding: 0 20px; }
+    #reunitool-tldv-inspired-editor .brand { align-items: center; color: var(--navy); display: flex; font-size: 17px; font-weight: 600; gap: 8px; letter-spacing: -.035em; }
+    #reunitool-tldv-inspired-editor .brand-mark { align-items: center; background: var(--brand); border-radius: 4px; color: #fff; display: inline-flex; font: 500 13px Georgia,serif; height: 24px; justify-content: center; width: 24px; }
+    #reunitool-tldv-inspired-editor .avatar { align-items: center; background: var(--soft-blue); border-radius: 50%; color: var(--navy); display: flex; font-size: 12px; height: 31px; justify-content: center; width: 31px; }
+    #reunitool-tldv-inspired-editor .layout { display: grid; grid-template-columns: 204px minmax(0,1fr); min-height: 710px; }
+    #reunitool-tldv-inspired-editor .nav { background: var(--navy-deep); color: white; padding: 26px 14px; }
+    #reunitool-tldv-inspired-editor .nav-caption { color: #c4d2fa; font-size: 10px; letter-spacing: .15em; margin: 5px 10px 16px; text-transform: uppercase; }
+    #reunitool-tldv-inspired-editor .nav-item { border-radius: 5px; color: #e8edff; font-size: 12px; margin: 3px 0; padding: 9px 10px; }
+    #reunitool-tldv-inspired-editor .nav-item.active { background: rgb(255 255 255 / 15%); color: #fff; }
+    #reunitool-tldv-inspired-editor .main { min-width: 0; padding: 24px clamp(16px,3vw,32px) 34px; }
+    #reunitool-tldv-inspired-editor .crumb { color: var(--muted); font-size: 10px; margin-bottom: 4px; }
+    #reunitool-tldv-inspired-editor .heading-row { align-items: end; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+    #reunitool-tldv-inspired-editor h1 { color: var(--navy-deep); font: 400 clamp(27px,3vw,34px)/1.12 Georgia,"Times New Roman",serif; letter-spacing: -.04em; margin: 0; }
+    #reunitool-tldv-inspired-editor .lead { color: var(--muted); font-size: 12px; margin: 5px 0 16px; }
+    #reunitool-tldv-inspired-editor button { cursor: pointer; font: inherit; }
+    #reunitool-tldv-inspired-editor .primary { background: var(--brand); border: 1px solid var(--brand); border-radius: 5px; color: #fff; font-size: 11px; font-weight: 600; min-height: 36px; padding: 7px 12px; }
+    #reunitool-tldv-inspired-editor .subnav { border-bottom: 1px solid var(--line); display: flex; gap: 18px; margin-bottom: 14px; }
+    #reunitool-tldv-inspired-editor .subnav button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 11px; min-height: 36px; padding: 5px 1px; }
+    #reunitool-tldv-inspired-editor .subnav button.active { border-color: var(--brand); color: var(--navy); font-weight: 600; }
+    #reunitool-tldv-inspired-editor .work-area { display: grid; gap: 15px; grid-template-columns: minmax(190px,.72fr) minmax(0,1.8fr); }
+    #reunitool-tldv-inspired-editor .list-pane { min-width: 0; }
+    #reunitool-tldv-inspired-editor .list-head { align-items: center; display: flex; justify-content: space-between; margin: 2px 0 8px; }
+    #reunitool-tldv-inspired-editor .list-head strong { color: var(--ink); font-size: 12px; font-weight: 600; }
+    #reunitool-tldv-inspired-editor .list-head span { color: var(--muted); font-size: 10px; }
+    #reunitool-tldv-inspired-editor .model-list { display: grid; gap: 6px; }
+    #reunitool-tldv-inspired-editor .model-item { background: var(--surface); border: 1px solid transparent; border-radius: 5px; color: var(--ink); padding: 10px 11px; text-align: left; width: 100%; }
+    #reunitool-tldv-inspired-editor .model-item[aria-current="true"] { background: var(--soft-blue); border-color: var(--brand); box-shadow: inset 3px 0 var(--brand); }
+    #reunitool-tldv-inspired-editor .model-item strong { color: var(--navy); display: block; font-size: 11px; font-weight: 600; }
+    #reunitool-tldv-inspired-editor .model-item small { color: var(--muted); display: block; font-size: 9px; margin-top: 4px; }
+    #reunitool-tldv-inspired-editor .right { min-width: 0; }
+    #reunitool-tldv-inspired-editor .edit-box { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    #reunitool-tldv-inspired-editor .edit-box.editing { border-color: var(--brand); box-shadow: 0 0 0 3px var(--soft-blue); }
+    #reunitool-tldv-inspired-editor .edit-header { align-items: center; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; padding: 12px 14px; }
+    #reunitool-tldv-inspired-editor .edit-id { align-items: center; display: flex; gap: 9px; }
+    #reunitool-tldv-inspired-editor .pencil { align-items: center; background: var(--soft-blue); border-radius: 5px; color: var(--brand); display: inline-flex; font-size: 13px; height: 28px; justify-content: center; width: 28px; }
+    #reunitool-tldv-inspired-editor .edit-id strong { color: var(--navy-deep); display: block; font-size: 12px; font-weight: 600; }
+    #reunitool-tldv-inspired-editor .edit-id small { color: var(--muted); display: block; font-size: 9px; }
+    #reunitool-tldv-inspired-editor .actions { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
+    #reunitool-tldv-inspired-editor .action { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font-size: 10px; min-height: 31px; padding: 5px 9px; }
+    #reunitool-tldv-inspired-editor .action-save { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+    #reunitool-tldv-inspired-editor .action-delete { color: var(--red); }
+    #reunitool-tldv-inspired-editor .edit-body { padding: 14px; }
+    #reunitool-tldv-inspired-editor .mode-line { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 10px; gap: 8px; margin-bottom: 12px; }
+    #reunitool-tldv-inspired-editor .mode-pill { background: var(--soft-blue); border-radius: 3px; color: var(--brand); font-size: 9px; font-weight: 600; letter-spacing: .05em; padding: 4px 7px; text-transform: uppercase; }
+    #reunitool-tldv-inspired-editor .field-label { color: var(--navy); display: block; font-size: 10px; font-weight: 600; margin: 0 0 5px; }
+    #reunitool-tldv-inspired-editor .text-input, #reunitool-tldv-inspired-editor .section-description { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: inherit; font-size: 11px; outline: 2px solid var(--brand); outline-offset: 1px; padding: 8px 9px; width: 100%; }
+    #reunitool-tldv-inspired-editor .section-description { line-height: 1.45; min-height: 51px; outline: none; resize: vertical; }
+    #reunitool-tldv-inspired-editor .text-input { min-height: 35px; }
+    #reunitool-tldv-inspired-editor .blocks-title { align-items: baseline; display: flex; justify-content: space-between; margin: 14px 0 7px; }
+    #reunitool-tldv-inspired-editor .blocks-title strong { color: var(--ink); font-size: 11px; font-weight: 600; }
+    #reunitool-tldv-inspired-editor .blocks-title span { color: var(--muted); font-size: 9px; }
+    #reunitool-tldv-inspired-editor .section-block { background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; margin: 7px 0; padding: 9px 10px; }
+    #reunitool-tldv-inspired-editor .block-top { align-items: center; display: flex; gap: 7px; margin-bottom: 7px; }
+    #reunitool-tldv-inspired-editor .drag { color: var(--muted); font-size: 16px; line-height: 1; }
+    #reunitool-tldv-inspired-editor .block-number { background: var(--soft-blue); border-radius: 3px; color: var(--brand); flex: 0 0 auto; font-size: 9px; padding: 3px 5px; }
+    #reunitool-tldv-inspired-editor .block-title { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; color: var(--navy); flex: 1; font: 600 11px Inter,"Segoe UI",Arial,sans-serif; min-height: 31px; min-width: 0; padding: 5px 7px; }
+    #reunitool-tldv-inspired-editor .block-order { background: transparent; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); font-size: 10px; min-height: 27px; min-width: 27px; }
+    #reunitool-tldv-inspired-editor .block-remove { background: transparent; border: 0; color: var(--red); font-size: 9px; padding: 5px; }
+    #reunitool-tldv-inspired-editor .add-block { background: var(--surface); border: 1px dashed var(--brand); border-radius: 4px; color: var(--brand); font-size: 10px; min-height: 34px; padding: 6px 9px; width: 100%; }
+    #reunitool-tldv-inspired-editor .footer-line { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; flex-wrap: wrap; font-size: 9px; gap: 8px; justify-content: space-between; margin-top: 12px; padding-top: 10px; }
+    #reunitool-tldv-inspired-editor .toast { color: var(--brand); font-size: 10px; min-height: 16px; }
+    #reunitool-tldv-inspired-editor .preview { background: var(--surface); border: 1px solid var(--line); border-radius: 5px; margin-top: 12px; padding: 16px; }
+    #reunitool-tldv-inspired-editor .preview[hidden], #reunitool-tldv-inspired-editor .editor-content[hidden] { display: none; }
+    #reunitool-tldv-inspired-editor .preview h2 { color: var(--navy-deep); font: 400 24px/1.2 Georgia,"Times New Roman",serif; margin: 0 0 7px; }
+    #reunitool-tldv-inspired-editor .preview p { color: var(--muted); font-size: 11px; margin: 0 0 12px; }
+    #reunitool-tldv-inspired-editor .preview-section { border-left: 3px solid var(--brand); margin: 11px 0; padding: 1px 0 2px 10px; }
+    #reunitool-tldv-inspired-editor .preview-section h3 { color: var(--navy); font: 400 16px Georgia,"Times New Roman",serif; margin: 0 0 3px; }
+    #reunitool-tldv-inspired-editor .preview-section p { margin: 0; }
+    #reunitool-tldv-inspired-editor .confirm { align-items: center; background: light-dark(#fff2f2,#3c2931); border: 1px solid light-dark(#ecc9c9,#69414c); border-radius: 4px; color: var(--red); display: none; font-size: 10px; gap: 7px; margin-top: 8px; padding: 8px; }
+    #reunitool-tldv-inspired-editor .confirm.show { display: flex; }
+    @media (max-width: 740px) { #reunitool-tldv-inspired-editor .layout { grid-template-columns: 1fr; } #reunitool-tldv-inspired-editor .nav { display: none; } #reunitool-tldv-inspired-editor .work-area { grid-template-columns: 1fr; } #reunitool-tldv-inspired-editor .model-list { grid-template-columns: repeat(2,minmax(0,1fr)); } #reunitool-tldv-inspired-editor .main { padding: 18px 12px 24px; } }
+    @media (max-width: 480px) { #reunitool-tldv-inspired-editor .model-list { grid-template-columns: 1fr; } #reunitool-tldv-inspired-editor .edit-header { align-items: flex-start; flex-direction: column; } #reunitool-tldv-inspired-editor .actions { width: 100%; } #reunitool-tldv-inspired-editor .actions .action { flex: 1; } #reunitool-tldv-inspired-editor .block-top { flex-wrap: wrap; } #reunitool-tldv-inspired-editor .block-title { flex-basis: calc(100% - 55px); order: 3; } }
+  </style>
+
+  <div class="frame">
+    <header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true">R</span> REUNItool</div><span class="avatar" aria-label="Profil">S</span></header>
+    <div class="layout">
+      <aside class="nav" aria-label="Navigation principale"><p class="nav-caption">Espace de travail</p><div class="nav-item">Tableau de bord</div><div class="nav-item">Réunions</div><div class="nav-item">Comptes rendus</div><div class="nav-item active">Modèles</div><div class="nav-item">Paramètres</div></aside>
+      <main class="main">
+        <div class="crumb">Paramètres&nbsp; / &nbsp;Modèles de comptes rendus</div>
+        <div class="heading-row"><h1>Modèles de comptes rendus</h1><button class="primary" type="button">+ Créer un modèle</button></div>
+        <p class="lead">Organisez les rubriques et les consignes utilisées pour préparer vos comptes rendus.</p>
+        <nav class="subnav" aria-label="Catégorie de modèles"><button class="active" type="button" aria-pressed="true">Modèles de l’organisation</button><button type="button" aria-pressed="false">Désactivés</button></nav>
+        <div class="work-area">
+          <aside class="list-pane" aria-label="Liste des modèles"><div class="list-head"><strong>Modèles enregistrés</strong><span>3</span></div>
+            <div class="model-list">
+              <button class="model-item" type="button" data-model="amendements" aria-current="true"><strong>Rapport d’amendements</strong><small>Ministériel · 4 rubriques</small></button>
+              <button class="model-item" type="button" data-model="reunion" aria-current="false"><strong>Compte rendu de réunion</strong><small>Canevas ministériel · 5 rubriques</small></button>
+              <button class="model-item" type="button" data-model="casem" aria-current="false"><strong>Session CASEM</strong><small>Rapport ministériel · 6 rubriques</small></button>
+            </div>
+          </aside>
+          <section class="right" aria-label="Éditeur du modèle sélectionné">
+            <div class="edit-box editing">
+              <div class="edit-header"><div class="edit-id"><span class="pencil" aria-hidden="true">✎</span><div><strong>Rapport d’amendements</strong><small>Dernière modification · aujourd’hui · Version 1</small></div></div>
+                <div class="actions"><button class="action" id="preview-toggle" type="button">Aperçu</button><button class="action action-delete" id="delete-toggle" type="button">Supprimer</button><button class="action" id="cancel" type="button">Annuler</button><button class="action action-save" id="save" type="button">Enregistrer</button></div>
+              </div>
+              <div class="edit-body editor-content" id="editor-content">
+                <div class="mode-line"><span class="mode-pill">Modification en cours</span><span>Les champs encadrés sont modifiables.</span></div>
+                <label class="field-label" for="template-title">Nom du modèle</label><input class="text-input" id="template-title" value="Rapport de collecte et de validation des amendements" />
+                <div class="blocks-title"><strong>Rubriques du compte rendu</strong><span id="block-count">4 rubriques · glisser pour réorganiser</span></div>
+                <div id="section-blocks">
+                  <div class="section-block"><div class="block-top"><span class="drag" aria-hidden="true">⠿</span><span class="block-number">01</span><input class="block-title" value="Contexte et objectifs" aria-label="Titre de rubrique" /><button class="block-order" type="button" data-move="up" aria-label="Déplacer vers le haut">↑</button><button class="block-order" type="button" data-move="down" aria-label="Déplacer vers le bas">↓</button><button class="block-remove" type="button">Supprimer</button></div><label class="field-label">Consigne pour l’IA</label><textarea class="section-description">Présenter le document examiné, les objectifs des sessions et la méthode de collecte des observations.</textarea></div>
+                  <div class="section-block"><div class="block-top"><span class="drag" aria-hidden="true">⠿</span><span class="block-number">02</span><input class="block-title" value="Participants" aria-label="Titre de rubrique" /><button class="block-order" type="button" data-move="up" aria-label="Déplacer vers le haut">↑</button><button class="block-order" type="button" data-move="down" aria-label="Déplacer vers le bas">↓</button><button class="block-remove" type="button">Supprimer</button></div><label class="field-label">Consigne pour l’IA</label><textarea class="section-description">Citer les structures représentées et renvoyer la liste détaillée en annexe si nécessaire.</textarea></div>
+                  <div class="section-block"><div class="block-top"><span class="drag" aria-hidden="true">⠿</span><span class="block-number">03</span><input class="block-title" value="Amendements examinés" aria-label="Titre de rubrique" /><button class="block-order" type="button" data-move="up" aria-label="Déplacer vers le haut">↑</button><button class="block-order" type="button" data-move="down" aria-label="Déplacer vers le bas">↓</button><button class="block-remove" type="button">Supprimer</button></div><label class="field-label">Consigne pour l’IA</label><textarea class="section-description">Pour chaque point, distinguer l’observation, la proposition, la décision et la suite attendue.</textarea></div>
+                  <div class="section-block"><div class="block-top"><span class="drag" aria-hidden="true">⠿</span><span class="block-number">04</span><input class="block-title" value="Décisions et suites convenues" aria-label="Titre de rubrique" /><button class="block-order" type="button" data-move="up" aria-label="Déplacer vers le haut">↑</button><button class="block-order" type="button" data-move="down" aria-label="Déplacer vers le bas">↓</button><button class="block-remove" type="button">Supprimer</button></div><label class="field-label">Consigne pour l’IA</label><textarea class="section-description">Indiquer les amendements retenus, les responsables de mise en œuvre et les échéances.</textarea></div>
+                </div>
+                <button class="add-block" id="add-block" type="button">+ Ajouter une rubrique</button>
+                <div class="confirm" id="delete-confirm" role="alert"><span>Retirer ce modèle des modèles actifs&nbsp;?</span><button class="action action-delete" id="confirm-delete" type="button">Confirmer</button><button class="action" id="keep-model" type="button">Annuler</button></div>
+                <div class="footer-line"><span>Les modifications sont conservées après enregistrement.</span><span class="toast" id="message" aria-live="polite">Prêt à modifier</span></div>
+              </div>
+              <section class="preview edit-body" id="preview-panel" aria-label="Aperçu du modèle" hidden><h2 id="preview-title">Rapport de collecte et de validation des amendements</h2><p>Structure du compte rendu · aperçu du rendu final</p><div id="preview-sections"></div></section>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const tldvMock = document.getElementById("reunitool-tldv-inspired-editor");
+    const blocks = tldvMock.querySelector("#section-blocks");
+    const titleInput = tldvMock.querySelector("#template-title");
+    const message = tldvMock.querySelector("#message");
+    const previewPanel = tldvMock.querySelector("#preview-panel");
+    const editorContent = tldvMock.querySelector("#editor-content");
+    const examples = {
+      amendements: { label: "Rapport d’amendements", title: "Rapport de collecte et de validation des amendements", sections: [["Contexte et objectifs", "Présenter le document examiné, les objectifs des sessions et la méthode de collecte des observations."], ["Participants", "Citer les structures représentées et renvoyer la liste détaillée en annexe si nécessaire."], ["Amendements examinés", "Pour chaque point, distinguer l’observation, la proposition, la décision et la suite attendue."], ["Décisions et suites convenues", "Indiquer les amendements retenus, les responsables de mise en œuvre et les échéances."]] },
+      reunion: { label: "Compte rendu de réunion", title: "Compte rendu de réunion ou mémorandum", sections: [["Informations générales", "Renseigner la date, le lieu, l’objet, la présidence et la personne chargée du compte rendu."], ["Participants", "Lister les participants et les structures représentées."], ["Ordre du jour", "Présenter les points examinés dans leur ordre de passage."], ["Principaux échanges", "Résumer les informations, les interventions et les points discutés."], ["Conclusions et actions", "Préciser les décisions, les responsables et les échéances."]] },
+      casem: { label: "Session CASEM", title: "Rapport de session ministérielle — format CASEM", sections: [["Introduction", "Rappeler le thème, la date, le lieu, la présidence et les objectifs."], ["Cérémonie d’ouverture", "Synthétiser le discours d’ouverture et les orientations données."], ["Communications", "Présenter les intervenants, les constats et les pistes proposées."], ["Échanges", "Résumer les débats et les réponses apportées."], ["Recommandations", "Lister les recommandations et leurs responsables."], ["Cérémonie de clôture", "Présenter les orientations finales et l’heure de clôture."]] }
+    };
+    const renderBlocks = (items) => {
+      blocks.innerHTML = "";
+      items.forEach(([heading, prompt], index) => {
+        const block = document.createElement("div");
+        block.className = "section-block";
+        block.innerHTML = '<div class="block-top"><span class="drag" aria-hidden="true">⠿</span><span class="block-number"></span><input class="block-title" aria-label="Titre de rubrique"><button class="block-order" type="button" data-move="up" aria-label="Déplacer vers le haut">↑</button><button class="block-order" type="button" data-move="down" aria-label="Déplacer vers le bas">↓</button><button class="block-remove" type="button">Supprimer</button></div><label class="field-label">Consigne pour l’IA</label><textarea class="section-description"></textarea>';
+        block.querySelector(".block-number").textContent = String(index + 1).padStart(2, "0");
+        block.querySelector(".block-title").value = heading;
+        block.querySelector(".section-description").value = prompt;
+        blocks.append(block);
+      });
+      updateBlockCount();
+    };
+    const updateBlockCount = () => {
+      const number = blocks.querySelectorAll(".section-block").length;
+      tldvMock.querySelector("#block-count").textContent = `${number} rubrique${number > 1 ? "s" : ""} · glisser pour réorganiser`;
+    };
+    const currentSections = () => [...blocks.querySelectorAll(".section-block")].map((block) => [block.querySelector(".block-title").value, block.querySelector(".section-description").value]);
+    const refreshPreview = () => {
+      tldvMock.querySelector("#preview-title").textContent = titleInput.value || "Modèle sans titre";
+      const previewSections = tldvMock.querySelector("#preview-sections");
+      previewSections.replaceChildren();
+      currentSections().forEach(([heading, prompt]) => {
+        const section = document.createElement("div");
+        section.className = "preview-section";
+        const h3 = document.createElement("h3"); h3.textContent = heading || "Rubrique sans titre";
+        const p = document.createElement("p"); p.textContent = prompt;
+        section.append(h3, p); previewSections.append(section);
+      });
+    };
+    const selectModel = (id) => {
+      const model = examples[id];
+      tldvMock.querySelectorAll(".model-item").forEach((item) => item.setAttribute("aria-current", String(item.dataset.model === id)));
+      titleInput.value = model.title;
+      renderBlocks(model.sections);
+      message.textContent = `${model.label} sélectionné`;
+      refreshPreview();
+    };
+    tldvMock.querySelectorAll(".model-item").forEach((item) => item.addEventListener("click", () => selectModel(item.dataset.model)));
+    titleInput.addEventListener("input", refreshPreview);
+    blocks.addEventListener("input", refreshPreview);
+    blocks.addEventListener("click", (event) => {
+      const remove = event.target.closest(".block-remove");
+      if (remove) { remove.closest(".section-block").remove(); updateBlockCount(); refreshPreview(); return; }
+      const move = event.target.closest("[data-move]");
+      if (!move) return;
+      const block = move.closest(".section-block");
+      if (move.dataset.move === "up" && block.previousElementSibling) blocks.insertBefore(block, block.previousElementSibling);
+      if (move.dataset.move === "down" && block.nextElementSibling) blocks.insertBefore(block.nextElementSibling, block);
+      [...blocks.querySelectorAll(".block-number")].forEach((number, index) => { number.textContent = String(index + 1).padStart(2, "0"); });
+      refreshPreview();
+    });
+    tldvMock.querySelector("#add-block").addEventListener("click", () => {
+      const values = currentSections(); values.push(["Nouvelle rubrique", "Décrire ce que l’IA doit faire apparaître dans cette rubrique."]);
+      renderBlocks(values); blocks.lastElementChild.querySelector(".block-title").focus(); refreshPreview();
+    });
+    tldvMock.querySelector("#preview-toggle").addEventListener("click", (event) => {
+      const showing = !previewPanel.hidden;
+      previewPanel.hidden = showing; editorContent.hidden = !showing;
+      event.currentTarget.textContent = showing ? "Aperçu" : "Retour à l’édition";
+      refreshPreview();
+    });
+    tldvMock.querySelector("#save").addEventListener("click", () => { message.textContent = "Modèle enregistré dans cette démonstration."; });
+    tldvMock.querySelector("#cancel").addEventListener("click", () => { selectModel(tldvMock.querySelector('.model-item[aria-current="true"]').dataset.model); message.textContent = "Modifications annulées dans cette démonstration."; });
+    const confirm = tldvMock.querySelector("#delete-confirm");
+    tldvMock.querySelector("#delete-toggle").addEventListener("click", () => confirm.classList.add("show"));
+    tldvMock.querySelector("#keep-model").addEventListener("click", () => confirm.classList.remove("show"));
+    tldvMock.querySelector("#confirm-delete").addEventListener("click", () => { confirm.classList.remove("show"); message.textContent = "Modèle déplacé vers les modèles désactivés."; });
+    refreshPreview();
+  </script>
+</div>

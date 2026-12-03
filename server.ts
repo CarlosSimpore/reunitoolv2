@@ -45,6 +45,165 @@ if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
 const tokenStore = new TokenStore(config.dataDir);
 const storageProvider = createStorageProvider(config);
 
+const ministryDefaultTemplates = [
+  {
+    name: 'Compte rendu de réunion — canevas ministériel',
+    document_type: 'REUNION_STANDARD',
+    description: `# Compte rendu de réunion ou mémorandum
+
+## En-tête institutionnel
+Ministère : [nom du ministère]
+Secrétariat général : [nom]
+Direction / structure : [nom]
+
+## Informations générales
+- Date et horaires : [date, heure de début et de fin]
+- Lieu : [lieu ou lien de visioconférence]
+- Objet : [objet de la réunion]
+- Présidence : [nom et fonction]
+- Rédaction : [nom et fonction]
+
+## Participants
+Lister les participants et leurs structures. Préciser la représentation du ministère et joindre la liste de présence en annexe si nécessaire.
+
+## Ordre du jour
+1. [Point à examiner]
+2. [Point à examiner]
+3. Divers
+
+## Informations générales, situation ou contexte
+Présenter le contexte, les informations communiquées et les objectifs de la séance.
+
+## Principaux échanges
+Résumer les interventions et les points examinés en suivant l’ordre du jour.
+
+## Principales conclusions et décisions
+- [Conclusion ou décision, avec son contexte]
+
+## Recommandations et actions
+| Action attendue | Responsable | Échéance |
+| --- | --- | --- |
+| [Action] | [Nom ou structure] | [Date] |
+
+## Clôture
+Heure de clôture : [heure]. Prochaine séance : [date ou à préciser].
+
+Fait à [ville], le [date]
+
+Nom, prénom et signature du participant : [à compléter]`
+  },
+  {
+    name: 'Rapport de session ministérielle — format CASEM',
+    document_type: 'CASEM_SOLENNEL',
+    description: `# Rapport de session ministérielle
+
+## Page de garde
+Ministère : [nom]
+Session : [numéro et année]
+Thème : [thème de la session]
+Date et lieu : [date et lieu]
+
+## Introduction
+Rappeler la date, le lieu, la présidence, le thème, les objectifs et les participants. Annoncer les principales parties du rapport.
+
+## Cérémonie d’ouverture
+Résumer le mot d’ouverture, les objectifs de la session et les orientations données.
+
+## Communications et présentations
+Pour chaque présentation, préciser le thème, l’intervenant, les constats, les difficultés et les pistes proposées.
+
+## Échanges
+Présenter les questions et observations des participants, les réponses apportées et les points renvoyés à une concertation ultérieure.
+
+## Décisions et recommandations
+| N° | Décision ou recommandation | Responsable | Échéance / suivi |
+| --- | --- | --- | --- |
+| 1 | [Texte] | [Structure] | [Date ou modalité] |
+
+## Cérémonie de clôture
+Résumer les orientations finales et indiquer l’heure de clôture.
+
+## Annexes
+Joindre, selon le besoin, le programme, la liste de présence, les présentations, les discours et les documents de référence.`
+  },
+  {
+    name: 'Rapport de collecte et de validation des amendements',
+    document_type: 'RAPPORT_AMENDEMENTS',
+    description: `# Rapport des amendements recueillis
+
+## Informations sur les sessions
+- Sujet / plateforme concernée : [nom]
+- Sessions de présentation : [dates, lieux et nombre]
+- Présidence et rapporteur : [noms et fonctions]
+- Participants et structures représentées : [liste ou annexe]
+
+## Contexte et objectifs
+Présenter le document ou le service examiné, les objectifs des sessions et la méthode de collecte des observations.
+
+## Synthèse des amendements
+| N° | Partie ou fonctionnalité | Observation / difficulté | Amendement proposé | Décision | Justification / suite |
+| --- | --- | --- | --- | --- | --- |
+| 1 | [Section] | [Constat] | [Proposition] | [Retenu / rejeté / à étudier] | [Motif, responsable ou échéance] |
+
+## Points retenus
+Regrouper les amendements validés et préciser leur ordre de priorité et les responsables de leur mise en œuvre.
+
+## Points à approfondir
+Lister les propositions différées, les compléments attendus et la prochaine étape de validation.
+
+## Conclusion
+Résumer les suites convenues et les modalités de restitution aux participants.
+
+Fait à [ville], le [date]
+Présidence : [nom et signature]
+Rapporteur : [nom et signature]
+
+Annexes : feuilles de présence, supports présentés et contributions écrites.`
+  }
+];
+const templateProvisioningByOrg = new Map<string, Promise<void>>();
+
+async function ensureMinistryDefaultTemplates(context: TenantContext): Promise<void> {
+  const existingProvision = templateProvisioningByOrg.get(context.orgId);
+  if (existingProvision) return existingProvision;
+
+  const provision = (async () => {
+    const repo = getMeetingRepository();
+    const existing = await repo.listTemplates(context, true);
+    for (const definition of ministryDefaultTemplates) {
+      if (existing.some(template => template.name === definition.name)) continue;
+      const saved = await storageProvider.save({
+        directory: 'templates',
+        filename: `${definition.document_type.toLowerCase()}_ministeriel.md`,
+        content: Buffer.from(definition.description, 'utf8'),
+        mimeType: 'text/markdown'
+      });
+      try {
+        await repo.createTemplate(context, {
+          ...definition,
+          storage_url: saved.storageUrl,
+          storage_key: saved.key,
+          mime_type: 'text/markdown',
+          active: true,
+          version: 1
+        });
+      } catch (error) {
+        await storageProvider.delete(saved.key).catch(() => { });
+        throw error;
+      }
+    }
+  })();
+
+  templateProvisioningByOrg.set(context.orgId, provision);
+  try {
+    await provision;
+  } finally {
+    if (templateProvisioningByOrg.get(context.orgId) === provision) {
+      templateProvisioningByOrg.delete(context.orgId);
+    }
+  }
+}
+
 // Tests may mount app directly; normal startup awaits database readiness before listening.
 if (process.env.NODE_ENV === 'test') {
   void initDatabaseRepository().catch(err => console.warn('[REUNItool Database] Init failed:', err));
@@ -414,6 +573,9 @@ app.post('/api/auth/register-org', async (req, res) => {
       password_hash: passwordHash,
       role: 'directeur_cabinet'
     });
+
+    await ensureMinistryDefaultTemplates({ orgId: org.id, userId: user.id, role: user.role })
+      .catch(error => console.warn('[REUNItool Templates] Default models will be provisioned on first access:', error));
 
     // 4. Create Session and authenticate immediately
     const rawToken = crypto.randomBytes(32).toString('base64url');
@@ -914,7 +1076,17 @@ app.patch('/api/organisations/current/retention', authenticate, requireCap('user
 app.get('/api/templates', authenticate, requireCap('template.read'), async (req, res) => {
   try {
     const repo = getMeetingRepository();
-    const templates = await repo.listTemplates(req.tenantContext);
+    if (can(req.tenantContext, 'template.manage')) {
+      await ensureMinistryDefaultTemplates(req.tenantContext);
+    }
+    const includeInactive = req.query.include_inactive === 'true';
+    if (includeInactive && !can(req.tenantContext, 'template.manage')) {
+      return res.status(403).json({ error: 'Permission refusée : gestion des modèles requise' });
+    }
+    const templates = (await repo.listTemplates(req.tenantContext, includeInactive)).map(template => ({
+      ...template,
+      is_default: ministryDefaultTemplates.some(definition => definition.name === template.name)
+    }));
     return res.json({ templates });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message });
@@ -1021,9 +1193,22 @@ app.post('/api/templates/:id/versions', authenticate, requireCap('template.manag
   if (!file && !req.body.file_base64) {
     return res.status(400).json({ error: 'Fichier DOCX requis pour créer une nouvelle version' });
   }
+  if (file && !['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimetype.toLowerCase())) {
+    fs.rmSync(file.path, { force: true });
+    return res.status(400).json({ error: 'Importez un document Word ou PDF comme référence.' });
+  }
   let savedKey: string | null = null;
   try {
     const repo = getMeetingRepository();
+    const current = await repo.getTemplate(req.tenantContext, req.params.id);
+    if (!current) {
+      if (file) fs.rmSync(file.path, { force: true });
+      return res.status(404).json({ error: 'Modèle introuvable' });
+    }
+    if (!current.active) {
+      if (file) fs.rmSync(file.path, { force: true });
+      return res.status(409).json({ error: 'Ce modèle est désactivé et ne peut plus être modifié.' });
+    }
     const content = file ? fs.readFileSync(file.path) : Buffer.from(req.body.file_base64, 'base64');
     const saved = await storageProvider.save({
       directory: 'templates',
@@ -1062,13 +1247,130 @@ app.post('/api/templates/:id/versions', authenticate, requireCap('template.manag
   }
 });
 
-app.patch('/api/templates/:id', authenticate, requireCap('template.manage'), async (req, res) => {
+app.patch('/api/templates/:id', authenticate, requireCap('template.manage'), (req, res, next) => {
+  if (!req.is('multipart/form-data')) return next();
+  uploadAttachment.single('file')(req, res, err => {
+    if (err) return res.status(400).json({ error: err.message || 'Erreur upload fichier' });
+    next();
+  });
+}, async (req, res) => {
+  const file = req.file;
+  let savedReferenceKey: string | null = null;
   try {
     const repo = getMeetingRepository();
-    const updated = await repo.updateTemplate(req.tenantContext, req.params.id, req.body);
+    const updates: { name?: string; description?: string; document_type?: string; active?: boolean; storage_url?: string; storage_key?: string; mime_type?: string; version?: number } = {};
+    if (req.body.name !== undefined || req.body.nom !== undefined) {
+      const name = req.body.name ?? req.body.nom;
+      if (typeof name !== 'string' || !name.trim()) {
+        if (file) fs.rmSync(file.path, { force: true });
+        return res.status(400).json({ error: 'Le nom du modèle est requis' });
+      }
+      updates.name = name.trim();
+    }
+    if (req.body.description !== undefined || req.body.contenu_markdown !== undefined) {
+      const description = req.body.description ?? req.body.contenu_markdown;
+      if (typeof description !== 'string') {
+        if (file) fs.rmSync(file.path, { force: true });
+        return res.status(400).json({ error: 'Les consignes du modèle doivent être du texte' });
+      }
+      updates.description = description;
+    }
+    if (req.body.document_type !== undefined) {
+      if (typeof req.body.document_type !== 'string' || !req.body.document_type.trim()) {
+        if (file) fs.rmSync(file.path, { force: true });
+        return res.status(400).json({ error: 'Le type de document est invalide' });
+      }
+      updates.document_type = req.body.document_type.trim();
+    }
+    if (req.body.active !== undefined) {
+      if (typeof req.body.active !== 'boolean' && req.body.active !== 'true' && req.body.active !== 'false') {
+        if (file) fs.rmSync(file.path, { force: true });
+        return res.status(400).json({ error: 'Le statut du modèle est invalide' });
+      }
+      updates.active = req.body.active === true || req.body.active === 'true';
+    }
+    if (file && !['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimetype.toLowerCase())) {
+      fs.rmSync(file.path, { force: true });
+      return res.status(400).json({ error: 'Importez un document Word ou PDF comme référence.' });
+    }
+    if (!Object.keys(updates).length && !file) {
+      return res.status(400).json({ error: 'Aucune modification à enregistrer' });
+    }
+    const current = await repo.getTemplate(req.tenantContext, req.params.id);
+    if (!current) {
+      if (file) fs.rmSync(file.path, { force: true });
+      return res.status(404).json({ error: 'Modèle introuvable' });
+    }
+    if (!current.active && updates.active !== true) {
+      if (file) fs.rmSync(file.path, { force: true });
+      return res.status(409).json({ error: 'Ce modèle est désactivé. Réactivez-le avant de le modifier.' });
+    }
+
+    if (file) {
+      const content = fs.readFileSync(file.path);
+      const saved = await storageProvider.save({
+        directory: 'templates',
+        filename: `${Date.now()}_${path.basename(file.originalname)}`,
+        content,
+        mimeType: file.mimetype
+      });
+      savedReferenceKey = saved.key;
+      fs.rmSync(file.path, { force: true });
+      updates.storage_url = saved.storageUrl;
+      updates.storage_key = saved.key;
+      updates.mime_type = file.mimetype;
+      updates.version = (current.version || 1) + 1;
+    } else if (
+      current.mime_type === 'text/markdown' &&
+      updates.description !== undefined &&
+      updates.description !== current.description
+    ) {
+      const saved = await storageProvider.save({
+        directory: 'templates',
+        filename: `${Date.now()}_template.md`,
+        content: Buffer.from(updates.description, 'utf8'),
+        mimeType: 'text/markdown'
+      });
+      savedReferenceKey = saved.key;
+      updates.storage_url = saved.storageUrl;
+      updates.storage_key = saved.key;
+      updates.mime_type = 'text/markdown';
+      updates.version = (current.version || 1) + 1;
+    }
+
+    const updated = await repo.updateTemplate(req.tenantContext, req.params.id, updates);
+    savedReferenceKey = null;
+    await repo.addAuditEvent(req.tenantContext, {
+      reunion_id: null,
+      type_action: 'template_changed',
+      description: `Modèle de document "${updated.name}" (v${updated.version}) modifié`,
+      details: { template_id: updated.id, name: updated.name, version: updated.version }
+    }).catch(() => { });
     return res.json({ template: updated });
   } catch (err: any) {
+    if (file) fs.rmSync(file.path, { force: true });
+    if (savedReferenceKey) await storageProvider.delete(savedReferenceKey).catch(() => { });
     return res.status(500).json({ error: err?.message });
+  }
+});
+
+app.delete('/api/templates/:id', authenticate, requireCap('template.manage'), async (req, res) => {
+  try {
+    const repo = getMeetingRepository();
+    const current = await repo.getTemplate(req.tenantContext, req.params.id);
+    if (!current) return res.status(404).json({ error: 'Modèle introuvable' });
+    if (current.active) {
+      const updated = await repo.updateTemplate(req.tenantContext, req.params.id, { active: false });
+      await repo.addAuditEvent(req.tenantContext, {
+        reunion_id: null,
+        type_action: 'template_changed',
+        description: `Modèle de document "${updated.name}" désactivé`,
+        details: { template_id: updated.id, active: false, version: updated.version }
+      }).catch(() => { });
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'La suppression du modèle a échoué' });
   }
 });
 

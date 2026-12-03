@@ -175,12 +175,12 @@ export interface IMeetingRepository {
       version?: number;
     }
   ): Promise<DbDocumentTemplate>;
-  listTemplates(context: TenantContext): Promise<DbDocumentTemplate[]>;
+  listTemplates(context: TenantContext, includeInactive?: boolean): Promise<DbDocumentTemplate[]>;
   getTemplate(context: TenantContext, templateId: string): Promise<DbDocumentTemplate | null>;
   updateTemplate(
     context: TenantContext,
     templateId: string,
-    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
+    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active' | 'storage_url' | 'storage_key' | 'mime_type' | 'version'>>
   ): Promise<DbDocumentTemplate>;
   createTemplateVersion(
     context: TenantContext,
@@ -1234,10 +1234,11 @@ export class PostgresMeetingRepository implements IMeetingRepository {
     });
   }
 
-  async listTemplates(context: TenantContext): Promise<DbDocumentTemplate[]> {
+  async listTemplates(context: TenantContext, includeInactive = false): Promise<DbDocumentTemplate[]> {
     return withTenantContext(this.pool, context, async client => {
       const res = await client.query(
-        `SELECT * FROM document_templates ORDER BY created_at DESC;`
+        `SELECT * FROM document_templates WHERE ($1::boolean OR active = TRUE) ORDER BY created_at DESC;`,
+        [includeInactive]
       );
       return res.rows;
     });
@@ -1256,23 +1257,28 @@ export class PostgresMeetingRepository implements IMeetingRepository {
   async updateTemplate(
     context: TenantContext,
     templateId: string,
-    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
+    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active' | 'storage_url' | 'storage_key' | 'mime_type' | 'version'>>
   ): Promise<DbDocumentTemplate> {
     return withTenantContext(this.pool, context, async client => {
       const current = await this.getTemplate(context, templateId);
       if (!current) throw new Error('Template introuvable');
 
       const name = updates.name ?? current.name;
-      const desc = updates.description ?? current.description;
+      const desc = updates.description !== undefined ? updates.description : current.description;
       const type = updates.document_type ?? current.document_type;
       const active = updates.active ?? current.active;
+      const storageUrl = updates.storage_url ?? current.storage_url;
+      const storageKey = updates.storage_key ?? current.storage_key ?? storageUrl;
+      const mimeType = updates.mime_type ?? current.mime_type;
+      const version = updates.version ?? current.version;
 
       const res = await client.query(
         `UPDATE document_templates
-         SET name = $1, description = $2, document_type = $3, active = $4, updated_at = NOW()
-         WHERE id = $5
+         SET name = $1, description = $2, document_type = $3, active = $4,
+             storage_url = $5, storage_key = $6, mime_type = $7, version = $8, updated_at = NOW()
+         WHERE id = $9
          RETURNING *;`,
-        [name, desc, type, active, templateId]
+        [name, desc, type, active, storageUrl, storageKey, mimeType, version, templateId]
       );
       return res.rows[0];
     });

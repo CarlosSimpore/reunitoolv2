@@ -1096,9 +1096,9 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     return template;
   }
 
-  async listTemplates(context: TenantContext): Promise<DbDocumentTemplate[]> {
+  async listTemplates(context: TenantContext, includeInactive = false): Promise<DbDocumentTemplate[]> {
     return Array.from(this.templates.values())
-      .filter(t => t.organisation_id === context.orgId)
+      .filter(t => t.organisation_id === context.orgId && (includeInactive || t.active))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
@@ -1111,7 +1111,7 @@ export class FallbackMeetingRepository implements IMeetingRepository {
   async updateTemplate(
     context: TenantContext,
     templateId: string,
-    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active'>>
+    updates: Partial<Pick<DbDocumentTemplate, 'name' | 'description' | 'document_type' | 'active' | 'storage_url' | 'storage_key' | 'mime_type' | 'version'>>
   ): Promise<DbDocumentTemplate> {
     const t = this.templates.get(templateId);
     if (!t || t.organisation_id !== context.orgId) throw new Error('Template introuvable');
@@ -1119,6 +1119,10 @@ export class FallbackMeetingRepository implements IMeetingRepository {
     if (updates.description !== undefined) t.description = updates.description;
     if (updates.document_type !== undefined) t.document_type = updates.document_type;
     if (updates.active !== undefined) t.active = updates.active;
+    if (updates.storage_url !== undefined) t.storage_url = updates.storage_url;
+    if (updates.storage_key !== undefined) t.storage_key = updates.storage_key;
+    if (updates.mime_type !== undefined) t.mime_type = updates.mime_type;
+    if (updates.version !== undefined) t.version = updates.version;
     t.updated_at = new Date().toISOString();
     this.persist();
     return t;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User,
   Building,
@@ -16,6 +16,10 @@ import {
   FileText,
   Users,
   Plus,
+  Pencil,
+  Trash2,
+  Save,
+  LoaderCircle,
   Shield,
   ArrowUpRight,
   Layers
@@ -143,13 +147,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newTemplateMd, setNewTemplateMd] = useState('Compte rendu de réunion\n\n1. Contexte\n2. Décisions prises\n3. Actions : responsable et échéance');
   const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
   const [templateMessage, setTemplateMessage] = useState<string | null>(null);
+  const [isTemplateCreateOpen, setIsTemplateCreateOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<any | null>(null);
+  const [editingTemplateFile, setEditingTemplateFile] = useState<File | null>(null);
+  const [templateDeleteTarget, setTemplateDeleteTarget] = useState<any | null>(null);
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+  const [isDeletingTemplate, setIsDeletingTemplate] = useState(false);
+  const [restoringTemplateId, setRestoringTemplateId] = useState<string | null>(null);
+  const templateDeleteDialogRef = useRef<HTMLElement | null>(null);
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
+  const isDeletingTemplateRef = useRef(false);
+  const restoringTemplateRef = useRef(false);
+  const savedTemplatesHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const fetchTemplates = async () => {
     if (isDemoMode) return;
     setSettingsError(null);
     setIsLoadingTemplates(true);
     try {
-      const res = await fetch('/api/templates', { credentials: 'include' });
+      const res = await fetch('/api/templates?include_inactive=true', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         setTemplatesList(data.templates || []);
@@ -164,7 +180,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleCreateTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isDemoMode) { setSettingsError('La gestion de votre organisation est disponible dans votre espace connecté.'); return; }
-    if (isDemoMode) { setSettingsError('Les modèles se configurent dans votre espace connecté.'); return; }
     if (!newTemplateNom.trim()) return;
     setIsCreatingTemplate(true);
     setTemplateMessage(null);
@@ -181,10 +196,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setNewTemplateNom('');
         setNewTemplateFile(null);
         setTemplateFileKey(key=>key+1);
-        fetchTemplates();
+        setIsTemplateCreateOpen(false);
+        void fetchTemplates();
       } else {
-        const err = await res.json();
-        setTemplateMessage(`Erreur: ${err.error || 'Échec création'}`);
+        const err = await res.json().catch(() => null);
+        setTemplateMessage(`Erreur: ${err?.error || 'Échec de la création du modèle'}`);
       }
     } catch {
       setTemplateMessage('Erreur réseau');
@@ -192,6 +208,127 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setIsCreatingTemplate(false);
     }
   };
+
+  const startEditingTemplate = (template: any) => {
+    setTemplateMessage(null);
+    setEditingTemplate({
+      ...template,
+      name: template.name || template.nom || '',
+      description: template.description ?? template.contenu_markdown ?? ''
+    });
+    setEditingTemplateFile(null);
+  };
+
+  const handleUpdateTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTemplate || isDemoMode) return;
+    const name = String(editingTemplate.name || '').trim();
+    if (!name) {
+      setTemplateMessage('Erreur: le nom du modèle est requis.');
+      return;
+    }
+
+    setIsSavingTemplate(true);
+    setTemplateMessage(null);
+    try {
+      const payload = new FormData();
+      payload.set('name', name);
+      payload.set('description', String(editingTemplate.description ?? ''));
+      if (editingTemplateFile) payload.set('file', editingTemplateFile);
+      const res = await fetch(`/api/templates/${editingTemplate.id}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        body: payload
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Les modifications n’ont pas été enregistrées.');
+
+      setTemplateMessage('Modèle modifié avec succès !');
+      setEditingTemplate(null);
+      setEditingTemplateFile(null);
+      void fetchTemplates();
+    } catch (error) {
+      setTemplateMessage(`Erreur: ${error instanceof Error ? error.message : 'échec de la modification'}`);
+    } finally {
+      setIsSavingTemplate(false);
+    }
+  };
+
+  const handleDeleteTemplate = async () => {
+    if (!templateDeleteTarget || isDeletingTemplate) return;
+    isDeletingTemplateRef.current = true;
+    setIsDeletingTemplate(true);
+    setTemplateMessage(null);
+    try {
+      const res = await fetch(`/api/templates/${templateDeleteTarget.id}`, {
+        method: 'DELETE', credentials: 'include'
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Le modèle n’a pas pu être supprimé.');
+      if (editingTemplate?.id === templateDeleteTarget.id) setEditingTemplate(null);
+      setTemplateMessage('Modèle retiré de la liste. Les comptes rendus existants restent accessibles.');
+      setTemplateDeleteTarget(null);
+      await fetchTemplates();
+      savedTemplatesHeadingRef.current?.focus();
+    } catch (error) {
+      setTemplateMessage(`Erreur: ${error instanceof Error ? error.message : 'échec de la suppression'}`);
+    } finally {
+      isDeletingTemplateRef.current = false;
+      setIsDeletingTemplate(false);
+    }
+  };
+
+  const handleRestoreTemplate = async (template: any) => {
+    if (restoringTemplateRef.current) return;
+    restoringTemplateRef.current = true;
+    setRestoringTemplateId(template.id);
+    setTemplateMessage(null);
+    try {
+      const res = await fetch(`/api/templates/${template.id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: true })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Le modèle n’a pas pu être réactivé.');
+      setTemplateMessage('Modèle réactivé. Il est de nouveau disponible pour les nouveaux comptes rendus.');
+      await fetchTemplates();
+    } catch (error) {
+      setTemplateMessage(`Erreur: ${error instanceof Error ? error.message : 'échec de la réactivation'}`);
+    } finally {
+      restoringTemplateRef.current = false;
+      setRestoringTemplateId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!templateDeleteTarget) return;
+    deleteReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = templateDeleteDialogRef.current;
+    const initialFocus = dialog?.querySelector<HTMLElement>('button:not(:disabled)');
+    (initialFocus || dialog)?.focus();
+    const handleDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isDeletingTemplateRef.current) {
+        setTemplateDeleteTarget(null);
+        setTemplateMessage(null);
+        return;
+      }
+      if (event.key !== 'Tab' || !dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+      if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (document.activeElement === dialog) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', handleDialogKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleDialogKeyDown);
+      if (deleteReturnFocusRef.current && document.contains(deleteReturnFocusRef.current)) deleteReturnFocusRef.current.focus();
+      else savedTemplatesHeadingRef.current?.focus();
+    };
+  }, [templateDeleteTarget]);
 
   // Structures management state
   interface StructureItem {
@@ -443,6 +580,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       navigator.clipboard.writeText(pairingCode).then(() => { setCopiedToken(true); setTimeout(() => setCopiedToken(false), 2000); }).catch(() => setSettingsError('La copie du code a échoué. Sélectionnez-le pour le copier.'));
     }
   };
+
+  const activeTemplatesList = templatesList.filter(template => template.active !== false);
+  const archivedTemplatesList = templatesList.filter(template => template.active === false);
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-5 sm:space-y-7 sm:p-7 2xl:p-8 animate-in fade-in duration-200">
@@ -1052,114 +1192,164 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Templates Section */}
       {activeSection === 'templates' && (
-        <div className="space-y-6">
-          {/* Create new template form */}
-          <form onSubmit={handleCreateTemplate} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                  <span>Nouveau modèle de compte rendu</span>
-                </h2>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Importez un exemple Word ou PDF, ou décrivez la structure de votre compte rendu.
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isDemoMode || isCreatingTemplate || !newTemplateNom.trim()}
-                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Créer le modèle</span>
-              </button>
-            </div>
-
-            {templateMessage && (
-              <p role={templateMessage.startsWith('Erreur') ? 'alert' : 'status'} className={templateMessage.startsWith('Erreur') ? 'workspace-error' : 'workspace-notice'}>
-                {templateMessage}
-              </p>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="settings-field-8" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                  Nom du modèle
-                </label>
-                <input id="settings-field-8"
-                  type="text"
-                  placeholder="Ex : Réunion de Cabinet Hebdomadaire"
-                  value={newTemplateNom}
-                  onChange={e => setNewTemplateNom(e.target.value)}
-                  className="w-full h-9 px-3 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
-                  required
-                />
-              </div>
-
-              <div>
-                <label htmlFor="template-reference" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">Exemple Word ou PDF · facultatif</label>
-                <input key={templateFileKey} id="template-reference" type="file" hidden accept=".pdf,.docx,.doc" onChange={event=>setNewTemplateFile(event.target.files?.[0] || null)} />
-                <button type="button" className="workspace-toolbar-button" onClick={()=>document.getElementById('template-reference')?.click()}>Choisir un Word ou PDF</button>
-                <span className="block text-xs text-neutral-500 mt-2 break-all">{newTemplateFile?.name || 'Aucun fichier choisi'}</span>
-              </div>
-            </div>
-            <p className="text-xs text-neutral-500">Ce fichier sert de référence au traitement. Un Word modifiable facilite la réutilisation de la présentation ; la mise en page d’un PDF doit être vérifiée sur le résultat généré.</p>
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <label htmlFor="settings-field-10" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
-                Rubriques et consignes de rédaction
-              </label>
-              <textarea id="settings-field-10"
-                rows={4}
-                value={newTemplateMd}
-                onChange={e => setNewTemplateMd(e.target.value)}
-                className="w-full p-3 font-mono text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white focus:outline-hidden"
-              />
+              <h2 className="font-serif text-3xl font-normal tracking-tight text-blue-900 dark:text-blue-200">Modèles de comptes rendus</h2>
+              <p className="mt-2 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">Retrouvez les structures utilisées pour préparer vos comptes rendus. Modifiez les rubriques ou le document de référence à tout moment.</p>
             </div>
+            <button
+              type="button"
+              onClick={() => { setIsTemplateCreateOpen(true); setTemplateMessage(null); }}
+              disabled={isDemoMode || isTemplateCreateOpen}
+              className="inline-flex min-h-10 items-center gap-2 rounded-md border border-blue-700 bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" /> Créer un modèle
+            </button>
+          </div>
 
-          </form>
+          <div className="flex gap-3 rounded-lg border border-blue-100 bg-white p-4 dark:border-blue-900 dark:bg-neutral-900">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"><Plus className="h-4 w-4" /></span>
+            <div>
+              <h3 className="text-sm font-semibold text-blue-900 dark:text-blue-200">Un modèle adapté à vos réunions</h3>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">Ajoutez les rubriques attendues et, si besoin, un document Word ou PDF de référence.</p>
+              <p className="mt-1 text-xs text-neutral-500">Les modèles existants peuvent être modifiés sans perdre leur historique.</p>
+            </div>
+          </div>
 
-          {/* List existing templates */}
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-xs space-y-4">
-            <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
-              Modèles enregistrés ({templatesList.length})
-            </h3>
+          {templateMessage && (
+            <p role={templateMessage.startsWith('Erreur') ? 'alert' : 'status'} className={templateMessage.startsWith('Erreur') ? 'workspace-error' : 'workspace-notice'}>
+              {templateMessage}
+            </p>
+          )}
 
+          {isTemplateCreateOpen && (
+            <form onSubmit={handleCreateTemplate} className="space-y-4 rounded-lg border border-blue-200 bg-white p-5 shadow-xs dark:border-blue-900 dark:bg-neutral-900">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-blue-900 dark:text-blue-200">Nouveau modèle de compte rendu</h3>
+                  <p className="text-sm text-neutral-500">Importez une référence ou décrivez la structure attendue.</p>
+                </div>
+                <button type="button" className="workspace-toolbar-button" disabled={isCreatingTemplate} onClick={() => setIsTemplateCreateOpen(false)}>Annuler</button>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="template-create-name" className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300">Nom du modèle</label>
+                  <input id="template-create-name" type="text" placeholder="Ex. Réunion de Cabinet Hebdomadaire" value={newTemplateNom} onChange={e => setNewTemplateNom(e.target.value)} className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-blue-600 focus:outline-hidden dark:border-neutral-700 dark:bg-neutral-800 dark:text-white" required />
+                </div>
+                <div>
+                  <label htmlFor="template-reference" className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300">Document Word ou PDF · facultatif</label>
+                  <input key={templateFileKey} id="template-reference" type="file" accept=".pdf,.docx,.doc" onChange={event => setNewTemplateFile(event.target.files?.[0] || null)} className="w-full rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300" />
+                  <span className="mt-1 block break-all text-xs text-neutral-500">{newTemplateFile?.name || 'Aucun fichier choisi'}</span>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="template-create-description" className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300">Rubriques et consignes de rédaction</label>
+                <textarea id="template-create-description" rows={4} value={newTemplateMd} onChange={e => setNewTemplateMd(e.target.value)} className="w-full rounded-md border border-neutral-300 bg-white p-3 font-mono text-sm text-neutral-900 focus:border-blue-600 focus:outline-hidden dark:border-neutral-700 dark:bg-neutral-800 dark:text-white" />
+              </div>
+              <div className="flex justify-end">
+                <button type="submit" disabled={isDemoMode || isCreatingTemplate || !newTemplateNom.trim()} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-blue-700 bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+                  {isCreatingTemplate ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  {isCreatingTemplate ? 'Création…' : 'Créer le modèle'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <section className="space-y-3" aria-labelledby="saved-templates-heading">
+            <h3 ref={savedTemplatesHeadingRef} tabIndex={-1} id="saved-templates-heading" className="text-base font-semibold text-neutral-900 outline-none dark:text-white">Modèles enregistrés <span className="ml-1 text-sm font-normal text-neutral-500">{activeTemplatesList.length} modèle{activeTemplatesList.length > 1 ? 's' : ''}</span></h3>
             {isLoadingTemplates ? (
-              <p className="text-xs text-neutral-400 py-4 text-center">Chargement des modèles...</p>
-            ) : templatesList.length === 0 ? (
-              <p className="text-xs text-neutral-400 py-4 text-center">Aucun modèle pour le moment.</p>
-            ) : (
-              <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
-                {templatesList.map(tpl => (
-                  <div key={tpl.id} className="py-3.5 space-y-2 first:pt-0 last:pb-0">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-neutral-900 dark:text-white">
-                          {tpl.name || tpl.nom}
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-mono">
-                          {tpl.mime_type === 'application/pdf' ? 'PDF' : tpl.mime_type === 'text/markdown' ? 'Structure rédigée' : 'Word'}
-                        </span>
-                        {tpl.est_defaut && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold">
-                            Défaut
-                          </span>
-                        )}
+              <p className="py-4 text-center text-sm text-neutral-500">Chargement des modèles…</p>
+            ) : activeTemplatesList.length === 0 ? (
+              <p className="rounded-lg border border-neutral-200 bg-white px-4 py-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">Aucun modèle pour le moment. Créez un modèle pour commencer.</p>
+            ) : activeTemplatesList.map(tpl => {
+              const isEditing = editingTemplate?.id === tpl.id;
+              const templateName = tpl.name || tpl.nom;
+              const mimeLabel = tpl.mime_type === 'application/pdf' ? 'PDF' : tpl.mime_type === 'text/markdown' ? 'Structure rédigée' : 'Word';
+              return (
+                <article key={tpl.id} className={`rounded-lg border bg-white p-4 dark:bg-neutral-900 ${isEditing ? 'border-blue-400 ring-2 ring-blue-100 dark:border-blue-700 dark:ring-blue-950' : 'border-neutral-200 dark:border-neutral-800'}`}>
+                  {isEditing ? (
+                    <form onSubmit={handleUpdateTemplate} className="space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div><h4 className="text-base font-semibold text-blue-900 dark:text-blue-200">Modifier le modèle</h4><p className="text-xs text-neutral-500">Version actuelle : {tpl.version || 1}</p></div>
+                        <span className="rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">Modification en cours</span>
                       </div>
-                      <span className="text-[10px] font-mono text-neutral-400">
-                        {new Date(tpl.created_at).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <a className="workspace-text-link" href={`/api/templates/${tpl.id}/download`}>Télécharger la référence</a>
-                    <pre className="text-[11px] font-mono p-2.5 bg-neutral-50 dark:bg-neutral-800/60 rounded border border-neutral-100 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300 max-h-24 overflow-y-auto whitespace-pre-wrap">
-                      {tpl.description || tpl.contenu_markdown}
-                    </pre>
+                      <div>
+                        <label htmlFor={`template-edit-name-${tpl.id}`} className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300">Nom du modèle</label>
+                        <input id={`template-edit-name-${tpl.id}`} type="text" value={editingTemplate.name} onChange={e => setEditingTemplate((current: any) => current ? { ...current, name: e.target.value } : current)} className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-blue-600 focus:outline-hidden dark:border-neutral-700 dark:bg-neutral-800 dark:text-white" required maxLength={160} />
+                      </div>
+                      <div>
+                        <label htmlFor={`template-edit-description-${tpl.id}`} className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300">Rubriques et consignes de rédaction</label>
+                        <textarea id={`template-edit-description-${tpl.id}`} rows={4} value={editingTemplate.description} onChange={e => setEditingTemplate((current: any) => current ? { ...current, description: e.target.value } : current)} className="w-full rounded-md border border-neutral-300 bg-white p-3 font-mono text-sm text-neutral-900 focus:border-blue-600 focus:outline-hidden dark:border-neutral-700 dark:bg-neutral-800 dark:text-white" />
+                      </div>
+                      <div>
+                        <label htmlFor={`template-edit-file-${tpl.id}`} className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300">Remplacer le document de référence · facultatif</label>
+                        <input id={`template-edit-file-${tpl.id}`} type="file" accept=".pdf,.docx,.doc" onChange={e => setEditingTemplateFile(e.target.files?.[0] || null)} className="w-full rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300" />
+                        <p className="mt-1 break-all text-xs text-neutral-500">{editingTemplateFile?.name || (tpl.storage_url ? `Fichier actuel · ${mimeLabel}` : 'Aucun document de référence')}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-100 pt-3 dark:border-neutral-800">
+                        <button type="button" className="workspace-toolbar-button" disabled={isSavingTemplate} onClick={() => { setEditingTemplate(null); setEditingTemplateFile(null); }}>Annuler</button>
+                        <button type="submit" disabled={isSavingTemplate || !String(editingTemplate.name || '').trim()} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-blue-700 bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+                          {isSavingTemplate ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                          {isSavingTemplate ? 'Enregistrement…' : 'Enregistrer'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="break-words text-base font-semibold text-blue-900 dark:text-blue-200">{templateName}</h4>
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">{mimeLabel}</span>
+                            {tpl.is_default && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">Modèle ministériel</span>}
+                          </div>
+                          <p className="mt-1 text-xs text-neutral-500">{mimeLabel} · Modifié le {new Date(tpl.updated_at || tpl.created_at).toLocaleDateString()} · Version {tpl.version || 1}</p>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          <button type="button" onClick={() => startEditingTemplate(tpl)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800"><Pencil className="h-4 w-4" /> Modifier</button>
+                          <button type="button" onClick={() => setTemplateDeleteTarget(tpl)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-neutral-900 dark:text-red-300 dark:hover:bg-red-950"><Trash2 className="h-4 w-4" /> Supprimer</button>
+                        </div>
+                      </div>
+                      {tpl.storage_url && <a className="workspace-text-link mt-2 inline-block" href={`/api/templates/${tpl.id}/download`}>Télécharger la référence</a>}
+                      {tpl.description && <pre className="mt-3 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-md border border-neutral-200 bg-neutral-50 p-3 font-mono text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-800/60 dark:text-neutral-300">{tpl.description}</pre>}
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+
+          {archivedTemplatesList.length > 0 && (
+            <details className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+              <summary className="cursor-pointer text-sm font-semibold text-neutral-800 dark:text-neutral-200">Modèles désactivés ({archivedTemplatesList.length})</summary>
+              <div className="mt-3 divide-y divide-neutral-100 dark:divide-neutral-800">
+                {archivedTemplatesList.map(template => (
+                  <div key={template.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div><p className="font-medium text-neutral-800 dark:text-neutral-200">{template.name || template.nom}</p><p className="text-xs text-neutral-500">Non proposé pour les nouveaux comptes rendus</p></div>
+                    <button type="button" className="workspace-toolbar-button" disabled={restoringTemplateId === template.id} onClick={() => void handleRestoreTemplate(template)}>
+                      {restoringTemplateId === template.id && <LoaderCircle className="h-4 w-4 animate-spin" />}{restoringTemplateId === template.id ? 'Réactivation…' : 'Réactiver'}
+                    </button>
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </details>
+          )}
+
+          {templateDeleteTarget && (
+            <div className="fixed inset-0 z-50 grid place-items-center bg-neutral-950/50 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !isDeletingTemplate) setTemplateDeleteTarget(null); }}>
+              <section ref={node => { templateDeleteDialogRef.current = node; }} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="template-delete-title" className="w-full max-w-md space-y-4 rounded-lg border border-neutral-200 bg-white p-5 shadow-xl outline-none dark:border-neutral-700 dark:bg-neutral-900">
+                <div><h3 id="template-delete-title" className="font-serif text-2xl text-blue-900 dark:text-blue-200">Supprimer ce modèle ?</h3><p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300"><strong>{templateDeleteTarget.name || templateDeleteTarget.nom}</strong> ne sera plus proposé pour les nouveaux comptes rendus. Les comptes rendus existants restent accessibles.</p></div>
+                {templateMessage?.startsWith('Erreur') && <p role="alert" className="workspace-error">{templateMessage}</p>}
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="workspace-toolbar-button" disabled={isDeletingTemplate} onClick={() => { setTemplateDeleteTarget(null); setTemplateMessage(null); }}>Annuler</button>
+                  <button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-red-700 bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50" disabled={isDeletingTemplate} onClick={() => void handleDeleteTemplate()}>
+                    {isDeletingTemplate && <LoaderCircle className="h-4 w-4 animate-spin" />}{isDeletingTemplate ? 'Suppression…' : 'Supprimer le modèle'}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
         </div>
       )}
 

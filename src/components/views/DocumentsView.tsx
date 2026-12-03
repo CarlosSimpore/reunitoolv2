@@ -222,11 +222,17 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200 dark:border-indigo-800">
-                    {tpl.type_reunion || 'Général'}
+                    {tpl.document_type === 'CASEM_SOLENNEL'
+                      ? 'CASEM / session ministérielle'
+                      : tpl.document_type === 'RAPPORT_AMENDEMENTS'
+                        ? 'Rapport d’amendements'
+                        : tpl.document_type === 'REUNION_STANDARD'
+                          ? 'Compte rendu de réunion'
+                          : tpl.document_type || tpl.type_reunion || 'Général'}
                   </span>
-                  {tpl.est_defaut && (
+                  {tpl.is_default && (
                     <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded">
-                      Gabarit par défaut
+                      Modèle ministériel
                     </span>
                   )}
                 </div>
